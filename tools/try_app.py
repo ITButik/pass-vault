@@ -22,7 +22,7 @@ def texts(ns): return [t for n in ns for t in (n.get("text"), n.get("content-des
 
 def diagnose():
     """Shows whether the app or the whole emulator is stuck."""
-    for title, cmd in (("Emulator process", "ps -o pid,stat,pcpu,rss,etime,args -C qemu-system-x86_64-headless | cut -c1-150; free -m; tail -15 emulator.log"),
+    for title, cmd in (("Emulator process", "pgrep -a qemu-system | cut -c1-150; tail -15 emulator.log; sudo dmesg | grep -iE 'segfault|trap|killed|oom' | tail -8"),
                        ("Phone memory", "timeout 20 adb shell 'head -5 /proc/meminfo; cat /proc/loadavg'"),
                        ("App and system log", f"timeout 30 adb logcat -d -t 1500 | grep -iE 'passvault|keystore|keymint|ANR|lowmemory|lmkd|watchdog|FATAL' | tail -60")):
         out = subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout
@@ -30,6 +30,8 @@ def diagnose():
 
 def fail(msg):
     diagnose()
+    if "device" not in adb("get-state", check=False) or "Emulator quit" in open("emulator.log").read():
+        print(f"::error::The emulator itself quit, so this isn't a normal app failure. Step: {msg}"); sys.exit(1)
     crash = [l for l in adb("logcat", "-d", "-b", "crash", check=False).splitlines() if l.strip()][:14]
     for n in nodes(): print({k: n.get(k) for k in ("class", "text", "content-desc", "bounds", "password")})
     print(f"::error::{msg} | On screen: {texts(nodes())} | Crash: {' / '.join(crash) or 'none'}")
@@ -67,7 +69,7 @@ def tap(text, field=False):
 def hide_keyboard():
     if "mInputShown=true" in adb("shell", "dumpsys", "input_method"): adb("shell", "input", "keyevent", "111"); time.sleep(.7)
 
-def fill(label, text): tap(label, True); adb("shell", "input", "text", text); time.sleep(.4); hide_keyboard()
+def fill(label, text): tap(label, True); adb("shell", "input", "text", text); time.sleep(.4); hide_keyboard(); print("  filled:", label, flush=True)
 def start(): adb("shell", "am", "start", "-W", "-n", f"{APP}/com.itbutik.passvault.MainActivity")
 def step(t): print("ok:", t, flush=True)
 

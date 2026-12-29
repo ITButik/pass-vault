@@ -9,7 +9,8 @@ IMG="system-images;android-$1;google_apis;x86_64"
 mkdir -p "$ANDROID_AVD_HOME" # The tools and the emulator otherwise look in different folders.
 (yes 2> /dev/null || true) | "$SDK/sdkmanager" emulator platform-tools "$IMG" > /dev/null
 echo no | "$SDK/avdmanager" create avd -n phone -k "$IMG" -d pixel_5 > /dev/null
-nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 4096 -cores 4 > emulator.log 2>&1 &
+read -ra extra <<< "${EMULATOR_ARGS:--gpu swiftshader_indirect}"
+nohup bash -c '"$@"; echo "Emulator quit with code $?"' _ "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 "${extra[@]}" > emulator.log 2>&1 &
 pid=$!
 stop() { echo "::error::$1 $(grep -iE 'error|fatal|panic|unknown' emulator.log | head -4 | tr '\n' ' ')"; tail -40 emulator.log; exit 1; }
 for _ in $(seq 120); do
