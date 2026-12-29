@@ -16,7 +16,7 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 ## Fixed facts
 - Name: Pass Vault. App ID: `com.itbutik.passvault`, **never change it**. Test builds use `com.itbutik.passvault.test` and install beside the real app.
 - Work on `develop`. Merge to `main` only when the owner says so.
-- Never commit keys or passwords. Test signing uses the secrets `ANDROID_TEST_KEYSTORE_BASE64` and `ANDROID_TEST_KEYSTORE_PASSWORD`.
+- Never commit keys or passwords. Test signing uses the secrets `ANDROID_TEST_KEYSTORE_BASE64` and `ANDROID_TEST_KEYSTORE_PASSWORD`. The real app will use `ANDROID_RELEASE_KEYSTORE_BASE64` and `ANDROID_RELEASE_KEYSTORE_PASSWORD` (alias `passvault`), only in `release.yml`.
 - Made-up data only until someone other than the developer has reviewed the security code (Q5).
 
 ## Code
@@ -40,6 +40,9 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 - Copied secrets are cleared by a timer and by a scheduled job, because Android can pause a background app.
 - Glass is drawn from the known backdrop (`ui/Glass.kt`), so it needs no live blur and works on Android 11.
 - Any change to a Room table needs a version bump, a migration and a test that old data still opens.
+- The database uses the TRUNCATE journal with `secure_delete`, so old encrypted keys don't stay in the files. Don't switch to the write-ahead log.
+- The window is marked sensitive for accessibility (Android 14 and later), and password boxes give out only dots unless Show is on. `tools/spy` proves both in the cloud build.
+- Every pictured screen is checked for labels and 48 dp controls (`AppFlowTest.checkControls`), and colours for contrast (`ContrastTest`).
 - Exact library versions only, in `gradle/libs.versions.toml`.
 
 ## Design decisions beyond the requirements
@@ -58,9 +61,9 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 1. **Foundation** (done, tested by the owner): encryption, setup, unlock, recovery code, fingerprint unlock, build pipeline
 2. **Items** (done): all built-in types, list, search, add, edit, copy, Standard lock, hidden titles
 3. **Locks** (built, owner started phase 4 without reporting results): Fingerprint, Master password and Unique key locks, waits per item
-4. **Backup and extras** (built, being tested): backup, restore, custom types, delete everything
-5. **Release:** hide typed secrets from accessibility services that aren't real accessibility tools (they can read the text in password boxes today), accessibility, 1,000 items, acceptance tests, security review, Play preparation
+4. **Backup and extras** (built, owner started phase 5 without reporting results): backup, restore, custom types, delete everything
+5. **Release** (in progress): screen hidden from other apps, accessibility, 1,000 items, acceptance checks and the release workflow are built. Open: owner's phone checks (`docs/release/acceptance.md`), outside security review (`docs/release/security-review.md`), permanent signing key, Google Play pictures and account
 
 ## Commands
 `./gradlew :core:test :storage:testDebugUnitTest :app:testStagingDebugUnitTest` runs all tests; pictures of the screens go to `app/build/shots`.
-`tools/try_app.py <apk>` tries the finished APK on a connected emulator; the cloud build runs it on Android 11, 15 and 16 (the owner's phone runs 16).
+`tools/try_app.py <apk>` tries the finished APK on a connected emulator, and `tools/try_more.py <apk> <spy apk>` does the stress and spying checks; the cloud build runs it on Android 11, 15 and 16 (the owner's phone runs 16).
