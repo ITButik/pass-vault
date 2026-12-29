@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Pass Vault prototype</title>
+<meta name="claude:search" content="Clickable prototype of Pass Vault, an offline Android password manager. Tap through setup, unlock, the item list, adding items, four kinds of item lock, backup, restore and settings, or jump to any screen from the Screens list. Frosted-glass teal look with light and dark versions. Sample data only; nothing is saved or protected.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* Review prototype only: no real storage, passwords or encryption. */
+:root{color-scheme:light dark;--page:light-dark(#dfe9e8,#050f12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--page);font:16px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr)}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;text-align:inherit}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #f59b23;outline-offset:2px}
+svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+
+#bar{background:#12262b;color:#fff;display:flex;align-items:center;gap:10px;padding:4px 12px;font-size:14px}
+#bar span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bar button{min-height:44px;padding:0 14px;font-weight:700;display:flex;gap:8px;align-items:center}
+#idx{display:none;position:fixed;inset:52px 0 0;z-index:20;overflow:auto;background:#12262b;color:#fff;padding:8px 16px 40px;font-size:15px}
+#idx.on{display:block}
+#idx h2{font-size:15px;margin:20px 0 6px;color:#8fd3d1}
+#idx .l{display:flex;flex-wrap:wrap;gap:8px}
+#idx .l button{background:#1f3b42;border-radius:10px;padding:0 14px;min-height:44px}
+#idx .l button[aria-current=true]{background:#8fd3d1;color:#0a2126;font-weight:700}
+#idx label{display:flex;align-items:center;gap:12px;min-height:44px}
+#idx input{width:22px;height:22px;accent-color:#8fd3d1}
+#idx p{margin:8px 0;color:#c3d6d8}
+
+.app{--t:1;--ink:light-dark(#12313a,#e9f4f3);--mut:light-dark(#4b656c,#a5bfc1);--sheet:light-dark(rgba(250,253,252,.93),rgba(12,34,41,.9));--card:light-dark(#fff,#17363e);--line:light-dark(#d2e1e0,#2b4d55);--go:light-dark(#00756b,#6fd6c8);--soft:light-dark(#e0f1ee,#1c4549);--bad:light-dark(#b3261e,#ffa59c);--badbg:light-dark(#fdeceb,#4a2022);--warn:light-dark(#fff3dc,#43351a);--pop:light-dark(#fbfefd,#142f37);
+ position:relative;height:100%;overflow:hidden;color:var(--ink);font-size:calc(16px*var(--t));display:flex;flex-direction:column;
+ background:radial-gradient(circle at 85% 4%,light-dark(rgba(255,232,190,.6),rgba(90,190,190,.22)),transparent 34%),linear-gradient(light-dark(#0b6672,#07262e),light-dark(#1f8d92,#0c3d45) 26%,light-dark(#bfe3da,#081c22))}
+.app.dk{color-scheme:dark}.app.lt{color-scheme:light}.app.big{--t:2}
+header{display:flex;align-items:center;gap:8px;padding:12px 14px;color:#fff;min-height:72px}
+header h1{flex:1;font-size:calc(22px*var(--t));line-height:1.15;margin:0 0 0 4px;font-weight:800;overflow-wrap:break-word}
+.app.big header h1{font-size:32px}
+.ib{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;flex:none;color:var(--go)}
+header .ib{color:#fff;background:rgba(255,255,255,.2);border:1.5px solid rgba(255,255,255,.45);box-shadow:0 4px 12px rgba(0,30,40,.2)}
+main{flex:1;overflow-y:auto;background:var(--sheet);border-radius:26px 26px 0 0;border-top:1.5px solid light-dark(#fff,rgba(255,255,255,.18));padding:18px 16px 28px}
+main>*:first-child,.pop>*:first-child{margin-top:0}
+footer{background:var(--sheet);padding:10px 16px 16px;border-top:1px solid var(--line)}
+h2{font-size:calc(18px*var(--t));line-height:1.25;margin:22px 0 10px}
+.app.big h2{font-size:30px}
+p{margin:0 0 14px}.mut{color:var(--mut)}.sm{font-size:calc(14px*var(--t))}
+.b{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;padding:10px 18px;border-radius:18px;font-weight:750;font-size:calc(17px*var(--t));text-align:center;color:#fff;background:linear-gradient(180deg,rgba(255,255,255,.22),transparent 48%),linear-gradient(110deg,#00756b,#0a5f97);box-shadow:0 5px 14px rgba(0,70,90,.25)}
+.b+.b{margin-top:10px}.b:active{transform:scale(.98)}
+.b.s{background:var(--card);color:var(--ink);border:1.5px solid var(--line);box-shadow:none}
+.b.d{background:#b3261e}.b.t{background:none;color:var(--go);box-shadow:none;min-height:48px}
+.b:disabled{opacity:.45}
+.box{background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;margin-bottom:16px}
+.r{display:flex;align-items:center;gap:13px;width:100%;min-height:64px;padding:10px 14px}
+.r+.r{border-top:1px solid var(--line)}
+.r>div{flex:1}.r b{display:block;font-weight:650;overflow-wrap:anywhere}.r small{display:block;color:var(--mut);font-size:calc(14px*var(--t))}
+.ic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--soft);color:var(--go);flex:none}
+.lk{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:none}.lk svg.i{width:20px;height:20px}
+.std{color:light-dark(#546a70,#b3c7ca);background:light-dark(#e8eeee,#28454c)}.fp{color:light-dark(#006a80,#7ed8ee);background:light-dark(#d9f1f6,#14475a)}.mp{color:light-dark(#8a4b00,#ffc987);background:light-dark(#ffecd0,#4b3717)}.uk{color:light-dark(#a01854,#ffa8c8);background:light-dark(#fde2ec,#4e2438)}
+.chips{display:flex;gap:8px;overflow-x:auto;margin:12px -16px 14px;padding:2px 16px;scrollbar-width:none}
+.chips button{flex:none;min-height:48px;padding:0 16px;border-radius:24px;background:var(--card);border:1.5px solid var(--line);font-weight:600}
+.chips [aria-pressed=true]{background:#00756b;color:#fff;border-color:#00756b}
+.f{margin-bottom:16px}.f label,.lb{display:block;font-weight:650;font-size:calc(15px*var(--t));margin-bottom:6px}
+.in{display:flex;align-items:center;background:var(--card);border:1.5px solid light-dark(#a9c2c3,#48707a);border-radius:15px;min-height:54px;padding-right:3px}
+.in input,.in textarea,.in select{flex:1;width:100%;border:0;background:none;color:inherit;font:inherit;padding:13px 14px;border-radius:13px}
+.in select{background:var(--card)}
+.in ::placeholder{color:var(--mut);opacity:1}
+.mask{-webkit-text-security:disc}.hint{font-size:calc(14px*var(--t));color:var(--mut);margin-top:6px}
+.err{color:var(--bad);font-weight:600;font-size:calc(15px*var(--t));margin:6px 0 0}
+.note{border-radius:16px;padding:12px 14px;margin-bottom:16px;background:var(--warn);display:flex;gap:12px}.note.bad{background:var(--badbg)}.note p{margin:0}.note.info{background:var(--soft)}
+.tip{border:1.5px dashed var(--mut);border-radius:12px;padding:8px 12px;font-size:14px;color:var(--mut);margin:14px 0}
+.m{display:flex;gap:5px;margin:9px 0 4px}.m i{flex:1;height:7px;border-radius:4px;background:var(--line)}.m i.on{background:var(--go)}
+.steps{display:flex;gap:6px;margin-bottom:18px}.steps i{flex:1;height:6px;border-radius:3px;background:var(--line)}.steps i.on{background:var(--go)}
+.code{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}.code div{background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:9px 12px;font:700 calc(18px*var(--t))/1.3 ui-monospace,Menlo,Consolas,monospace}.code span{font:500 13px system-ui;color:var(--mut);display:block}
+.app.big .code{grid-template-columns:1fr}
+.o{display:flex;gap:12px;align-items:center;width:100%;padding:12px 13px;border-radius:18px;border:2px solid var(--line);background:var(--card);margin-bottom:9px;min-height:64px}
+.o[aria-checked=true]{border-color:var(--go);background:var(--soft)}.o>div{flex:1}.o b{display:block}.o small{color:var(--mut);font-size:calc(14px*var(--t));display:block}.o:disabled{opacity:.6;cursor:default}
+.o .rd,.cb{width:22px;height:22px;border:2px solid var(--mut);border-radius:50%;flex:none}.o[aria-checked=true] .rd{border:7px solid var(--go)}
+.ck{display:flex;gap:12px;align-items:center;min-height:52px;width:100%;margin-bottom:12px}.cb{border-radius:6px;display:grid;place-items:center}.ck[aria-checked=true] .cb{background:#00756b;border-color:#00756b;color:#fff}.cb svg.i{width:16px;height:16px;stroke-width:3;display:none}.ck[aria-checked=true] svg.i{display:block}
+.sw{width:52px;height:32px;border-radius:16px;background:light-dark(#8ba3a7,#48626a);position:relative;flex:none}.sw::after{content:'';position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;left:4px;top:4px;transition:.15s}[aria-checked=true]>.sw{background:#00857a}[aria-checked=true]>.sw::after{left:24px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:11px}.g button{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:15px;font-weight:650;min-height:108px;display:flex;flex-direction:column;gap:11px;overflow-wrap:anywhere}
+.app.big .g{grid-template-columns:1fr}
+.icg{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:8px;margin-bottom:18px}.icg button{height:52px;border-radius:14px;display:grid;place-items:center;background:var(--card);border:2px solid var(--line)}.icg [aria-pressed=true]{border-color:var(--go);background:var(--soft);color:var(--go)}
+.hero{display:grid;place-items:center;text-align:center;padding:18px 0 8px}.hero svg.v{width:148px;height:148px;margin-bottom:14px}
+.hero h2{font-size:calc(26px*var(--t));margin:0 0 8px}
+.val{font-size:calc(17px*var(--t));overflow-wrap:anywhere;white-space:pre-wrap}
+.scr{position:absolute;inset:0;background:rgba(2,20,26,.62);display:flex;align-items:flex-end;z-index:5}
+.pop{background:var(--pop);width:100%;max-height:94%;overflow-y:auto;border-radius:28px 28px 0 0;padding:20px 18px 22px;box-shadow:0 -8px 30px rgba(0,20,30,.35)}
+.pt{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}.pt h2{flex:1;margin:10px 0 0;font-size:calc(20px*var(--t))}
+.pt .ib{background:var(--soft)}
+.fpb{width:104px;height:104px;border-radius:50%;margin:14px auto;display:grid;place-items:center;background:var(--soft);color:var(--go)}.fpb svg.i{width:62px;height:62px;stroke-width:1.5}
+#toast{position:absolute;left:16px;right:16px;bottom:96px;background:#0a2a32;color:#fff;border:1px solid #467;border-radius:16px;padding:14px 16px;z-index:9;font-weight:600;display:none}
+#toast.on{display:block}
+.fab{position:absolute;right:18px;bottom:20px;width:auto;padding:0 22px 0 16px;border-radius:20px;min-height:60px}
+.hasfab main{padding-bottom:104px}
+#wrap{min-height:0}
+@media(min-width:900px){body{grid-template-columns:minmax(0,430px) 1fr;}#bar{grid-column:1/-1}#bar button{display:none}#idx{display:block;position:static;padding:8px 28px 40px}#wrap{display:grid;place-items:center;padding:20px}.app{width:400px;height:min(100%,840px);border-radius:38px;border:9px solid #0c1719;box-shadow:0 24px 60px rgba(0,30,40,.35)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div id="bar"><span>Pass Vault prototype · sample data only</span><button id="menu" aria-expanded="false">Screens</button></div>
+<nav id="idx" aria-label="All screens"></nav>
+<div id="wrap"><div class="app" id="app"><div id="view" style="display:contents"></div><div id="pop"></div><div id="toast" role="status"></div></div></div>
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const P={
+back:'M15 5l-7 7 7 7',x:'M6 6l12 12M18 6L6 18',plus:'M12 5v14M5 12h14',go:'M9 5l7 7-7 7',ok:'M5 12.5l4.5 4.5L19 7',
+lock:'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 017 0v3',open:'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 016.8-1.2',
+gear:'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',find:'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4.5 4.5',
+eye:'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 100 6 3 3 0 000-6z',hide:'M4 4l16 16M9.5 5.9A9 9 0 0112 5.500c6 0 9.500 6.500 9.500 6.500a16 16 0 01-2.700 3.400M6 7.700A16 16 0 002.500 12S6 18.500 12 18.500a9 9 0 004-.9',
+copy:'M9 9h11v11H9zM5 15H4V4h11v1',edit:'M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM14 6.500l3.500 3.500',bin:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
+finger:'M6 17c1-2 1-3.500 1-5a5 5 0 0110 0c0 3-.5 5-1.500 7.500M9.500 20c1.500-3 2-5 2-8M4 13c0-6 3-9 8-9s8 3.500 8 8c0 1.500 0 3-.3 4.500M12.500 21c.8-1.500 1.300-3 1.600-4.500',
+star:'M4 8h16v9H4zM8 12.500h.01M12 12.500h.01M16 12.500h.01',key:'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8-8M15.500 7.500l3 3',
+globe:'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3.500 6 3.500 9s-.5 6-3.500 9c-3-3-3.500-6-3.500-9S9 6 12 3',mail:'M3 6h18v13H3zM3 7l9 7 9-7',bank:'M3 10l9-6 9 6zM5 10v8M10 10v8M14 10v8M19 10v8M3 20h18',card:'M3 6h18v13H3zM3 10h18M6 15h4',upi:'M7 3h10v18H7zM11 18h2M10 8h4M10 11h4M12 8v6',wifi:'M2.500 9a14 14 0 0119 0M6 13a9 9 0 0112 0M9 16.500a4.500 4.500 0 016 0M12 20h.01',note:'M5 3h10l4 4v14H5zM9 11h6M9 15h6',
+car:'M4 16v-4l2-5h12l2 5v4zM4 12h16M7 16v2M17 16v2',home:'M4 11l8-7 8 7v9H4zM10 20v-6h4v6',heart:'M12 20S4 15 4 9a4 4 0 018-1.500A4 4 0 0120 9c0 6-8 11-8 11z',id:'M3 5h18v14H3zM8.500 9a2 2 0 100 4 2 2 0 000-4zM5.500 16c.5-1.500 5.500-1.500 6 0M15 10h3M15 14h3',
+clock:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',up:'M12 15V4M8 8l4-4 4 4M4 14v6h16v-6',down:'M12 4v11M8 11l4 4 4-4M4 14v6h16v-6',warn:'M12 4l9 16H3zM12 10v4M12 17h.01',info:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 8h.01',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'};
+const I=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const VAULT=`<svg class="v" viewBox="0 0 148 148" aria-hidden="true"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#35b3a8"/><stop offset="1" stop-color="#0a5f97"/></linearGradient></defs><rect x="14" y="14" width="120" height="116" rx="28" fill="#063c4a"/><rect x="14" y="10" width="120" height="116" rx="28" fill="url(#g)"/><rect x="25" y="21" width="98" height="94" rx="19" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2.500"/><circle cx="74" cy="68" r="31" fill="#e9f7f4"/><circle cx="74" cy="68" r="22" fill="none" stroke="#0a6f7b" stroke-width="3"/><path d="M74 41v11M74 84v11M47 68h11M90 68h11" stroke="#0a6f7b" stroke-width="5" stroke-linecap="round"/><path d="M74 60a6 6 0 013.500 10.900L79 78H69l1.500-7.100A6 6 0 0174 60z" fill="#d0651a"/><rect x="28" y="124" width="20" height="10" rx="4" fill="#063c4a"/><rect x="100" y="124" width="20" height="10" rx="4" fill="#063c4a"/></svg>`;
+
+// field: [name, kind, required]. pin and card kinds are secret numbers
+const T={
+login:{n:'Login',i:'globe',f:[['Username','text'],['Website or app name','text'],['Password','secret',1]]},
+email:{n:'Email',i:'mail',f:[['Email address','email',1],['Provider','text'],['Recovery email or phone','text'],['Password','secret',1],['App password','secret']]},
+bank:{n:'Banking',i:'bank',f:[['Bank name','text',1],['Account holder','text'],['Account number','number'],['IFSC','text'],['Customer ID','text'],['Registered mobile','number'],['Login password','secret'],['Transaction password','secret'],['ATM PIN','pin']]},
+card:{n:'Card',i:'card',f:[['Card type','select'],['Bank','text'],['Name on card','text'],['Expiry (MM/YY)','text'],['Card number','card',1],['CVV','pin'],['Card PIN','pin']]},
+upi:{n:'UPI app',i:'upi',f:[['App name','text',1],['UPI ID','text'],['Linked bank','text'],['Registered mobile','number'],['App passcode','secret'],['UPI PIN','pin']]},
+wifi:{n:'Wi-Fi',i:'wifi',f:[['Network name','text',1],['Security type','text'],['Password','secret'],['Router admin password','secret']]},
+note:{n:'Secure note',i:'note',f:[['Note text','long',1]]},
+car:{n:'Vehicle',i:'car',own:1,f:[['Registration number','text'],['Insurance policy','text'],['FASTag PIN','secret']]}};
+const L={
+std:{n:'Standard',i:'open',d:'Opens with one tap once the app is unlocked.'},
+fp:{n:'Fingerprint',i:'finger',d:'Scan your finger every time you open it.'},
+mp:{n:'Master password',i:'star',d:'Type your master password every time you open it.'},
+uk:{n:'Unique key',i:'key',d:'Type a key made just for this item. If you forget it, the item is lost.'}};
+const seed=()=>[
+{id:1,t:'Personal email',ty:'email',l:'fp',bk:'mp',v:{'Email address':'asha@example.com',Provider:'Example Mail','Recovery email or phone':'98555 01234',Password:'Mango-River-42','App password':'qzxv plmk rtyu'}},
+{id:2,t:'Savings account',ty:'bank',l:'mp',v:{'Bank name':'Example Bank','Account holder':'Asha Sample','Account number':'000123456789',IFSC:'ABCD0123456','Customer ID':'EX778812','Registered mobile':'98555 01234','Login password':'Teal!Kite-88','Transaction password':'Lamp#Boat-51'}},
+{id:3,t:'Travel credit card',ty:'card',l:'mp',v:{'Card type':'Credit',Bank:'Example Bank','Name on card':'ASHA SAMPLE','Expiry (MM/YY)':'08/29','Card number':'4111 1111 1111 1111'}},
+{id:4,t:'Home Wi-Fi',ty:'wifi',l:'std',v:{'Network name':'SampleHome_5G','Security type':'WPA3',Password:'chai-and-biscuits','Router admin password':'Router-Room-7'},notes:'Router is on the hall shelf.'},
+{id:5,t:'Electricity bill login',ty:'login',l:'std',v:{Username:'asha.sample','Website or app name':'power.example.com',Password:'Bright-Fan-309'}},
+{id:6,t:'Everyday UPI',ty:'upi',l:'fp',bk:'uk',v:{'App name':'Sample Pay','UPI ID':'asha@example','Linked bank':'Example Bank','App passcode':'448120'}},
+{id:7,t:'Family locker',ty:'note',l:'uk',v:{'Note text':'Locker 214, second row.\nCombination: 18 / 42 / 07'}},
+{id:8,t:'Private note',nick:'Blue folder',hid:1,ty:'note',l:'uk',v:{'Note text':'Sample hidden note.'}},
+{id:9,t:'Family car',ty:'car',l:'std',v:{'Registration number':'XX 00 AB 1234','Insurance policy':'POL-55501','FASTag PIN':'9021'}}];
+const S={scr:'welcome',q:'',flt:'all',items:seed(),cur:4,d:null,fp:true,auto:'1 minute',last:'12 December 2026',nofp:false,shown:{},tries:0,bmode:'own',ty:null};
+const cur=()=>S.items.find(i=>i.id===S.cur)||S.items[0]||seed()[3];
+const CODE=['K7QM','3XTP','W9RA','HD42','NVE8','5JYC','B6FG','ZT3K'];
+
+/* ---- pieces ---- */
+const eye=`<button class="ib" data-do="eye" aria-label="Show or hide">${I('eye')}</button>`;
+const pw=(id,l,h='')=>`<div class="f"><label for="${id}">${l}</label><div class="in"><input id="${id}" class="mask" autocomplete="off" autocapitalize="off" spellcheck="false">${eye}</div>${h?`<div class="hint">${h}</div>`:''}</div>`;
+const inp=(id,l,ph='',x='')=>`<div class="f"><label for="${id}">${l}</label><div class="in"><input id="${id}" autocomplete="off" placeholder="${esc(ph)}" ${x}></div></div>`;
+const btn=(t,a,c='')=>`<button class="b ${c}" data-do="${a}">${t}</button>`;
+const err='<div class="err" id="err" role="alert"></div>';
+const tip=t=>`<div class="tip">Prototype: ${t}</div>`;
+const TRY='leave it blank to continue, or type <b>wrong</b> to see the error.';
+const note=(t,c='',i='warn')=>`<div class="note ${c}">${I(i)}<p>${t}</p></div>`;
+const steps=n=>`<div class="steps" role="img" aria-label="Step ${n} of 4">${[1,2,3,4].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</div>`;
+const row=(i,t,s,a,end=I('go'),x='')=>`<button class="r" data-do="${a}" ${x}><span class="ic">${I(i)}</span><div><b>${t}</b>${s?`<small>${s}</small>`:''}</div>${end}</button>`;
+const opt=(on,a,i,t,s,x='')=>`<button class="o" role="radio" aria-checked="${!!on}" data-do="${a}" ${x}>${i}<div><b>${t}</b><small>${s}</small></div><span class="rd"></span></button>`;
+const lk=k=>`<span class="lk ${k}" role="img" aria-label="Lock: ${L[k].n}">${I(L[k].i)}</span>`;
+const newpw=(id,l)=>pw(id,l)+`<div class="m" id="mt"><i></i><i></i><i></i><i></i></div><p class="hint" id="ms" style="margin-bottom:16px">At least 12 characters. Four unrelated words work well.</p>`+pw(id+'2','Type it again');
+const codeBox=()=>`<div class="code">${CODE.map((c,i)=>`<div><span>Part ${i+1}</span>${c}</div>`).join('')}</div>`;
+
+/* ---- screens: t title, b back target, h body, f footer ---- */
+const V={
+welcome:()=>({t:'Pass Vault',h:steps(1)+`<div class="hero">${VAULT}<h2>Your passwords, only on this phone</h2><p class="mut">One master password opens the app. Give your most private items an extra lock of their own.</p></div><div class="box">${[['lock','Works fully offline','Nothing ever leaves your phone by itself.'],['key','Extra locks where you want them','Fingerprint, master password or a unique key.'],['up','You keep the backup','A lost phone without a backup means lost data.']].map(a=>`<div class="r"><span class="ic">${I(a[0])}</span><div><b>${a[1]}</b><small>${a[2]}</small></div></div>`).join('')}</div>`,f:btn('Get started','go:setup-password')}),
+'setup-password':()=>({t:'Master password',b:'welcome',h:steps(2)+`<p>This one password opens the app. Choose something long that you can remember.</p>`+newpw('n1','Master password')+err+tip('leave both blank to continue.'),f:btn('Continue','setpw:setup-recovery')}),
+'setup-recovery':()=>({t:'Recovery code',b:'setup-password',h:steps(3)+`<p>If you forget your master password, only this code gets you back in. <b>Write it on paper now.</b></p>`+codeBox()+note('It is shown only once. Keep it somewhere safe, away from this phone.'),f:btn('I’ve written it down','go:setup-check')}),
+'setup-check':()=>({t:'Check your code',b:'setup-recovery',h:steps(3)+`<p>Type these two parts from your paper copy.</p>`+inp('c3','Part 3','4 characters')+inp('c6','Part 6','4 characters')+err+tip('leave blank to continue. The parts are W9RA and 5JYC.'),f:btn('Confirm','code:setup-fingerprint')}),
+'setup-fingerprint':()=>({t:'Fingerprint',b:'setup-check',h:steps(4)+`<div class="fpb">${I('finger')}</div><h2 style="text-align:center">Open the app with your fingerprint?</h2><p class="mut" style="text-align:center">You’ll still type your master password after a restart, and at least every 7 days, so you don’t forget it.</p>`+(S.nofp?note('No fingerprint is set up on this phone. Add one in the phone’s settings, then turn this on in Pass Vault later.'):note('Your phone checks the finger. If your phone also accepts your face, remove face unlock in the phone’s settings to allow fingerprint only.','info','info')),f:(S.nofp?'':btn('Turn on fingerprint','fpon'))+btn(S.nofp?'Continue':'Not now','fresh','s')}),
+unlock:()=>({t:'Pass Vault',h:`<div class="hero">${VAULT}<h2>Unlock your vault</h2></div>`+pw('u1','Master password')+err+btn('Unlock','try:u1:master password:in')+(S.fp&&!S.nofp?`<button class="b s" data-do="fpin">${I('finger')}Use fingerprint</button>`:'')+btn('Forgot it? Use recovery code','go:recover','t')+tip(TRY)}),
+recover:()=>({t:'Use recovery code',b:'unlock',h:`<p>Type the 8 parts of the code you wrote down during setup.</p>`+inp('rc','Recovery code','XXXX XXXX XXXX …')+err+tip(TRY),f:btn('Continue','try:rc:recovery code:recover-password')}),
+'recover-password':()=>({t:'New master password',b:'recover',h:`<p>Your code is correct. Choose a new master password.</p>`+newpw('n1','New master password')+err+tip('leave both blank to continue.'),f:btn('Continue','setpw:new-code')}),
+'new-code':()=>({t:'New recovery code',h:`<p>Your old code no longer works in the app. <b>Write down this new one.</b></p>`+codeBox()+note('It is shown only once. Older backups made with your master password still open with the code from that day.'),f:btn('I’ve written it down','newcode')}),
+list(){const o=S.items.map(i=>({...i,s:i.hid?(i.nick||'Hidden item'):i.t})).filter(i=>(S.flt==='all'||(!i.hid&&i.ty===S.flt))&&i.s.toLowerCase().includes(S.q.toLowerCase())).sort((a,b)=>a.s.localeCompare(b.s));
+const used=Object.keys(T).filter(k=>S.items.some(i=>!i.hid&&i.ty===k));
+return{t:'Pass Vault',act:`<button class="ib" data-do="lock" aria-label="Lock now">${I('lock')}</button><button class="ib" data-do="go:app-settings" aria-label="Settings">${I('gear')}</button>`,fab:S.items.length,h:!S.items.length?`<div class="hero">${VAULT}<h2>Add your first item</h2><p class="mut">Start with a login you use often, such as your email or a shopping site.</p></div>`+btn(I('plus')+'Add first item','go:choose-type'):
+`<div class="in"><span style="padding-left:13px">${I('find')}</span><input id="q" value="${esc(S.q)}" placeholder="Search titles" aria-label="Search titles" autocomplete="off">${S.q?`<button class="ib" data-do="clr" aria-label="Clear search">${I('x')}</button>`:''}</div><div class="chips">${['all',...used].map(k=>`<button aria-pressed="${S.flt===k}" data-do="flt:${k}">${k==='all'?'All':esc(T[k].n)}</button>`).join('')}</div>`+(o.length?`<div class="box">${o.map(i=>`<button class="r" data-do="open:${i.id}"><span class="ic">${I(i.hid?'hide':T[i.ty]?.i||'note')}</span><div><b>${esc(i.s)}</b><small>${i.hid?'Hidden title':esc(T[i.ty]?.n||i.tn)}</small></div>${lk(i.l)}</button>`).join('')}</div>`:`<p class="mut" style="text-align:center;padding:30px 0">No titles match. Hidden titles never appear in search.</p>`)}},
+'choose-type':()=>({t:'What are you adding?',b:'list',h:`<div class="g">${Object.entries(T).map(([k,t])=>`<button data-do="new:${k}"><span class="ic">${I(t.i)}</span>${esc(t.n)}</button>`).join('')}<button data-do="type:"><span class="ic">${I('plus')}</span>Make your own type</button></div>`}),
+'edit-item'(){const d=S.d||(S.d=draft('bank')),t=T[d.ty];const F=(f,x)=>{const[n,k,r]=f,id='v'+(x??'')+n.replace(/\W/g,''),sec=/secret|pin|card/.test(k),num=/number|pin|card/.test(k),v=esc(d.v[n]);
+return`<div class="f"><label for="${id}">${esc(n)}${r?' <span class="mut">(required)</span>':''}</label><div class="in">${k==='select'?`<select id="${id}" data-v="${esc(n)}">${['Credit','Debit','Prepaid'].map(o=>`<option ${o===d.v[n]?'selected':''}>${o}</option>`).join('')}</select>`:k==='long'?`<textarea id="${id}" data-v="${esc(n)}" rows="4">${v}</textarea>`:`<input id="${id}" data-v="${esc(n)}" value="${v}" autocomplete="off" ${k==='date'?'type="date"':''} class="${sec?'mask':''}" ${num?'inputmode="numeric"':k==='email'?'inputmode="email"':''}>${sec?eye:''}`}${x!=null?`<button class="ib" data-do="delf:${x}" aria-label="Remove ${esc(n)}">${I('x')}</button>`:''}</div>${k==='pin'?'<div class="hint">Optional. Banks generally advise against saving this.</div>':''}<div class="err" data-w="${esc(n)}"></div></div>`};
+return{t:(d.id?'Edit item · ':'New item · ')+t.n,b:'?',h:`<div class="f"><label for="ti">Title <span class="mut">(required)</span></label><div class="in"><input id="ti" data-k="t" value="${esc(d.t)}" placeholder="Such as ${esc({bank:'Savings account',email:'Personal email',wifi:'Home Wi-Fi',card:'Travel card'}[d.ty]||'My '+t.n.toLowerCase())}" autocomplete="off"></div></div>`+t.f.map(f=>F(f)).join('')+(d.x||[]).map((f,i)=>F(f,i)).join('')+`<button class="b s" data-do="addf" style="margin-bottom:18px">${I('plus')}Add another field</button><div class="f"><label for="no">Notes</label><div class="in"><textarea id="no" data-k="notes" rows="3">${esc(d.notes)}</textarea></div></div><h2>How should this item open?</h2><div role="radiogroup" aria-label="Item lock">${locks(d)}</div><div class="box"><button class="r" role="switch" aria-checked="${!!d.hid}" data-do="hid"><div><b>Hide title</b><small>The list shows “Hidden item” or a nickname.</small></div><span class="sw"></span></button></div>${d.hid?`<div class="f"><label for="nk">Nickname (optional)</label><div class="in"><input id="nk" data-k="nick" value="${esc(d.nick)}" placeholder="Something only you understand" autocomplete="off"></div></div>`:''}${err}`,f:btn('Save','save')}},
+item(){const i=cur(),t=T[i.ty]||{n:i.tn,i:'note',f:i.tf||[]},f=[...t.f,...(i.x||[])].filter(f=>i.v[f[0]]);if(i.notes)f.push(['Notes','long']);
+return{t:i.t,b:'list',act:`<button class="ib" data-do="edit" aria-label="Edit">${I('edit')}</button>`,h:`<div class="box"><div class="r">${lk(i.l)}<div><b>${L[i.l].n}</b><small>${esc(t.n)}${i.l==='fp'?' · Backup: '+L[i.bk||'mp'].n.toLowerCase():''}</small></div></div></div><div class="box">${f.map(([n,k])=>{const v=n==='Notes'&&!i.v[n]?i.notes:i.v[n],sec=/secret|pin|card/.test(k),on=S.shown[n];return`<div class="r"><div><small>${esc(n)}</small><span class="val">${sec&&!on?(k==='card'?'•••• •••• •••• '+esc(v.slice(-4)):'••••••••••'):esc(v)}</span></div>${sec?`<button class="ib" data-do="show:${esc(n)}" aria-label="${on?'Hide':'Show'} ${esc(n)}">${I(on?'hide':'eye')}</button>`:''}<button class="ib" data-do="copy:${sec?1:0}:${esc(n)}" aria-label="Copy ${esc(n)}">${I('copy')}</button></div>`}).join('')}</div><p class="mut sm">Closes by itself after 60 seconds without a touch.</p>`+btn(I('key')+'Change lock','go:change-lock','s')+btn(I('bin')+'Delete item','del','t')}},
+'change-lock'(){const i=cur();S.d=S.d&&S.d.id===i.id&&S.d.cl?S.d:{...structuredClone(i),cl:1};return{t:'Change lock',b:'item',h:`<p>Choose how <b>${esc(i.t)}</b> should open.</p><div role="radiogroup" aria-label="Item lock">${locks(S.d)}</div>`+(i.l==='uk'?note('You can keep this lock and choose a different key.','info','info')+btn('Change unique key','chkey','s'):''),f:btn('Save lock','savelock')}},
+'app-settings':()=>({t:'Settings',b:'list',h:`<h2>Unlocking</h2><div class="box"><button class="r" role="switch" aria-checked="${S.fp&&!S.nofp}" data-do="fptog" ${S.nofp?'disabled':''}><span class="ic">${I('finger')}</span><div><b>Unlock with fingerprint</b><small>${S.nofp?'No fingerprint is set up on this phone.':'For opening the app.'}</small></div><span class="sw"></span></button>${row('clock','Lock automatically',S.auto==='Immediately'?'Immediately in the background':'After '+S.auto+' in the background','auto')}${row('star','Change master password','','go:change-password')}${row('key','New recovery code','Replaces your current code','reco')}</div><h2>Your data</h2><div class="box">${row('up','Make a backup','Last backup: '+S.last,'go:backup')}${row('down','Restore a backup','Replaces everything in the vault','go:restore')}${row('grid','Your own types','','go:types')}</div><h2>Erase</h2><div class="box">${row('bin','Delete everything','Erase the vault and start again','go:delete-everything')}</div><p class="mut sm" style="text-align:center">Pass Vault 1.0.0 · Build 1</p>`}),
+'change-password':()=>({t:'Change master password',b:'app-settings',h:`<p>All your items and their locks stay as they are.</p>`+pw('o1','Current master password')+newpw('n1','New master password')+err+tip('leave all blank to continue.'),f:btn('Change password','setpw:!Master password changed')}),
+types:()=>({t:'Your own types',b:'app-settings',h:`<h2>Made by you</h2><div class="box">${Object.entries(T).filter(e=>e[1].own).map(([k,t])=>row(t.i,esc(t.n),t.f.length+' fields','type:'+k)).join('')||'<p class="mut" style="padding:16px;margin:0">None yet.</p>'}</div><h2>Start from a built-in type</h2><div class="box">${Object.entries(T).filter(e=>!e[1].own).map(([k,t])=>row(t.i,t.n,'Make a copy to change','cp:'+k,I('copy'))).join('')}</div>`,f:btn(I('plus')+'New type','type:')}),
+'edit-type'(){const y=S.ty||(S.ty={n:'',i:'id',f:[['Member number','text']]});return{t:y.k?'Edit type':'New type',b:'types',h:`<div class="f"><label for="yn">Name</label><div class="in"><input id="yn" data-y="1" value="${esc(y.n)}" placeholder="Such as Membership" autocomplete="off"></div></div><span class="lb">Icon</span><div class="icg">${['id','car','home','heart','key','globe','card','bank','note','star'].map(i=>`<button aria-pressed="${y.i===i}" data-do="yi:${i}" aria-label="Icon ${i}">${I(i)}</button>`).join('')}</div><h2>Fields</h2><div class="box">${y.f.map((f,i)=>`<div class="r"><div><b>${esc(f[0])}</b><small>${KN[f[1]]||'Text'}</small></div><button class="ib" data-do="yd:${i}" aria-label="Remove ${esc(f[0])}">${I('x')}</button></div>`).join('')||'<p class="mut" style="padding:16px;margin:0">No fields yet. Notes is always included.</p>'}</div>`+btn(I('plus')+'Add field','addf:y','s')+(y.k?btn('Delete this type','ydel','t'):'')+err,f:btn('Save type','ysave')}},
+backup:()=>({t:'Make a backup',b:'app-settings',h:note(`Last backup: <b>${S.last}</b>. If you lose this phone without a backup, your data is lost.`)+`<h2>What should open this backup?</h2><div role="radiogroup" aria-label="Backup password">`+opt(S.bmode==='own','bm:own',`<span class="ic">${I('key')}</span>`,'A new backup password','Only this password opens the file. If you forget it, the file is useless.')+opt(S.bmode==='mp','bm:mp',`<span class="ic">${I('star')}</span>`,'My master password','Opens with today’s master password or recovery code, even if you change them later.')+`</div>`+(S.bmode==='own'?newpw('n1','Backup password')+err+tip('leave both blank to continue.'):''),f:btn('Continue','mkb')}),
+restore:()=>({t:'Restore a backup',b:'app-settings',h:note('Restoring <b>replaces everything</b> in this vault. You’ll see what’s in the backup before anything changes.')+`<p>Choose the backup file saved on your phone, SD card or USB drive.</p><div class="box">${row('down','PassVault-2026-12-12.pvb','Sample file · 48 KB','rs1')}${row('warn','PassVault-damaged.pvb','Sample of a damaged file','rsbad')}</div>`+tip('the real app opens Android’s own file picker here.')}),
+'delete-everything':()=>({t:'Delete everything',b:'app-settings',h:note('This erases every item, your settings and your recovery code from this phone. <b>It can’t be undone.</b>','bad')+pw('w1','Master password')+inp('w2','Type DELETE to confirm','DELETE','autocapitalize="characters"')+err+tip('type DELETE; the password can be blank.'),f:btn('Delete everything','wipe','d')})
+};
+const KN={text:'Text',secret:'Secret (hidden)',number:'Number',date:'Date',long:'Long text',pin:'Secret number',card:'Card number',email:'Email',select:'Choice'};
+const draft=ty=>({ty,t:'',l:'std',bk:'mp',v:{},x:[],notes:''});
+function locks(d){return Object.entries(L).map(([k,l])=>{const no=k==='fp'&&S.nofp;return opt(d.l===k,'lk:'+k,`<span class="lk ${k}">${I(l.i)}</span>`,l.n,no?'Not available: no fingerprint is set up on this phone.':l.d,no?'disabled':'')+(k==='fp'&&d.l==='fp'&&!no?`<div style="margin:2px 0 14px 22px" role="radiogroup" aria-label="Fingerprint backup"><span class="lb">If the fingerprint doesn’t work, open with:</span>${['mp','uk'].map(b=>opt((d.bk||'mp')===b,'bk:'+b,'',L[b].n,b==='mp'?'Recommended. Your recovery code helps too.':'A separate key for this item only.')).join('')}</div>`:'')}).join('')}
+
+/* ---- rendering ---- */
+let timer,tt;
+function draw(keep){const y=keep&&$('main')?.scrollTop,v=V[S.scr]();clearInterval(timer);
+$('#view').innerHTML=`<header>${v.b?`<button class="ib" data-do="back" aria-label="Back">${I('back')}</button>`:''}<h1>${esc(v.t)}</h1>${v.act||''}</header><main>${v.h}</main>${v.f?`<footer>${v.f}</footer>`:''}${v.fab?`<button class="b fab" data-do="go:choose-type">${I('plus')}Add</button>`:''}`;
+$('#app').classList.toggle('hasfab',!!v.fab);if(y)$('main').scrollTop=y;index()}
+function go(s){shut();S.scr=s;if(s!=='item')S.shown={};draw();if(location.hash!=='#'+s)location.hash=s}
+let onX;
+function shut(){clearInterval(timer);$('#pop').innerHTML='';onX=null}
+function pop(t,h,strict){clearInterval(timer);$('#pop').innerHTML=`<div class="scr" ${strict?'':'data-out="1"'}><div class="pop" role="dialog" aria-modal="true" aria-label="${esc(t)}"><div class="pt"><h2>${esc(t)}</h2><button class="ib" data-do="shut" aria-label="Close">${I('x')}</button></div>${h}</div></div>`}
+function toast(m){$('#toast').textContent=m;$('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),2800)}
+let then=null;
+const ask=(t,p,l,okt,f,extra='',c='')=>{pop(t,`<p>${p}</p>`+pw('a1',l)+err+btn(okt,'try:a1:'+l.toLowerCase()+':then',c)+extra+tip(TRY),1);then=f};
+const scan=(t,f,alt='')=>{pop(t,`<button class="fpb" data-do="then" aria-label="Fingerprint sensor">${I('finger')}</button><p style="text-align:center">Touch the fingerprint sensor</p>${alt}`+tip('tap the fingerprint to continue. The real app shows your phone’s own fingerprint box.'),1);then=f};
+const setkey=(bk,f)=>{pop(bk?'Choose a backup key':'Choose a unique key',note(bk?'If the fingerprint stops working or you lose this phone, <b>only this key opens the item</b>. If you’ve forgotten it, the item is lost. The master password and recovery code can’t open it.':'If you forget this key, <b>this item is lost</b>. The master password and recovery code can’t open it.','bad')+pw('k1','Unique key','At least 8 characters, and not your master password.')+pw('k2','Type it again')+`<button class="ck" role="checkbox" aria-checked="false" data-do="ck"><span class="cb">${I('ok')}</span><span>I understand this can’t be recovered</span></button>`+err+btn('Save key','key')+tip('leave the key blank to continue, but tick the box.'),1);then=f};
+const bad=m=>{$('#err')&&($('#err').textContent=m);$('#err')?.scrollIntoView({block:'nearest'})};
+function wait(b){let n=30;const f=()=>{bad(`Too many wrong tries. Wait ${n} seconds, then try again.`);b.disabled=true;if(n--<=0){clearInterval(timer);b.disabled=false;S.tries=0;bad('You can try again now.')}};clearInterval(timer);f();timer=setInterval(f,1000)}
+const okLock=(d,f)=>d.l==='mp'?ask('Confirm your master password','You’ll need it every time you open this item.','Master password','Save item',f):d.l==='uk'?setkey(0,f):d.l==='fp'?(d.bk==='uk'?setkey(1,()=>scan('Turn on Fingerprint',f)):scan('Turn on Fingerprint',f)):f();
+function openItem(id){S.cur=+id;S.tries=0;const i=cur(),n=esc(i.hid?(i.nick||'Hidden item'):i.t),f=()=>go('item');S.shown={};
+if(i.l==='std')return f();
+if(i.l==='mp')return ask('Master password needed',`<b>${n}</b> asks for it every time.`,'Master password','Open item',f);
+if(i.l==='uk')return ask('Unique key needed',`Type the key you made for <b>${n}</b>.`,'Unique key','Open item',f,btn('Forgot the key? Delete this item','del','t'));
+const b=i.bk||'mp',k=()=>ask(L[b].n+' needed',`Open <b>${n}</b> with its backup.`,L[b].n,'Open item',f);
+if(S.nofp)return k();scan('Open '+(i.hid?(i.nick||'Hidden item'):i.t),f,btn('Use '+L[b].n.toLowerCase()+' instead','alt','s'));A.alt=k}
+function commit(){const d=S.d,n=!d.id;if(n)d.id=Date.now();const i=S.items.findIndex(x=>x.id===d.id);delete d.cl;i<0?S.items.push(d):S.items[i]=d;S.cur=d.id;S.d=null;S.flt='all';S.q='';go(n?'list':'item');toast(n?'Item saved':'Changes saved')}
+const checks={IFSC:v=>/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(v)||'IFSC codes usually look like ABCD0123456. You can still save.','Expiry (MM/YY)':v=>/^(0[1-9]|1[0-2])\/\d\d$/.test(v)||'Check the month: use MM/YY, such as 08/29. You can still save.','Card number':v=>{const d=v.replace(/\D/g,'');let s=0;[...d].reverse().forEach((c,i)=>{let n=+c;if(i%2&&(n*=2)>9)n-=9;s+=n});return d.length>11&&s%10===0||'This card number doesn’t look right. You can still save.'}};
+
+/* ---- actions ---- */
+const A={
+go,shut(){const f=onX;shut();f&&f()},
+back(){if(S.scr==='edit-item')return pop('Save your changes?','<p>You haven’t saved this item yet.</p>'+btn('Save','save')+btn('Discard changes','disc','s'));go(V[S.scr]().b)},
+disc(){const id=S.d?.id;S.d=null;go(id?'item':'choose-type')},
+eye(a,b){const i=$('input',b.parentNode);i.classList.toggle('mask');b.innerHTML=I(i.classList.contains('mask')?'eye':'hide')},
+setpw(a){const x=$('#n1').value,y=$('#n2')?.value??$('#n12').value;if((x||y)&&x.length<12)return bad('Too short. Use at least 12 characters.');if(x!==y)return bad('The two passwords don’t match. Type them again.');if(a[0]==='!'){go('app-settings');toast(a.slice(1))}else go(a)},
+code(a){const c=$('#c3').value,d=$('#c6').value;if((c||d)&&(c.toUpperCase()!=='W9RA'||d.toUpperCase()!=='5JYC'))return bad('That doesn’t match. Check your paper copy, or go back to see the code again.');go(a)},
+fpon(){scan('Turn on fingerprint',()=>{S.fp=true;A.fresh()})},
+fresh(){S.items=S.kept||[];go('list');toast('Your vault is ready')},
+try(a,b){const[id,w,n]=a.split(':');if($('#'+id).value.trim().toLowerCase()==='wrong'){S.tries++;return S.tries>=5?wait(b):bad(`Wrong ${w}. ${5-S.tries} ${S.tries===4?'try':'tries'} left before a 30-second wait.`)}S.tries=0;if(n==='then')return A.then();if(n==='in')return A.in();go(n)},
+then(){const f=then;shut();f&&f()},
+in(){go('list')},fpin(){scan('Unlock Pass Vault',()=>go('list'))},
+newcode(){go('list');toast('New recovery code saved')},
+lock(){S.d=null;S.q='';S.flt='all';go('unlock');toast('Vault locked')},
+clr(){S.q='';draw();$('#q').focus()},flt(k){S.flt=k;draw()},
+open:openItem,new(k){S.d=draft(k);go('edit-item')},
+edit(){S.d={x:[],...structuredClone(cur()),was:cur().l+(cur().bk||'')};go('edit-item')},
+lk(k){S.d.l=k;draw(1)},bk(k){S.d.bk=k;draw(1)},hid(){S.d.hid=!S.d.hid;draw(1)},
+addf(y){pop('Add a field',inp('fn','Field name','Such as Security answer')+`<div class="f"><label for="fk">Kind</label><div class="in"><select id="fk">${['text','secret','number','date','long'].map(k=>`<option value="${k}">${KN[k]}</option>`).join('')}</select></div></div>`+err+btn('Add field','addf2:'+(y||'')))},
+addf2(y){const n=$('#fn').value.trim(),k=$('#fk').value,l=y?S.ty.f:(S.d.x=S.d.x||[]);if(!n)return bad('Give the field a name.');if([...l,...(y?[]:T[S.d.ty].f)].some(f=>f[0]===n))return bad('This item already has a field with that name.');if(l.length>=20)return bad('You can add up to 20 fields.');l.push([n,k]);shut();draw(1)},
+delf(i){const[f]=S.d.x.splice(i,1);delete S.d.v[f[0]];draw(1)},
+save(a){shut();const d=S.d,t=T[d.ty];const m=!d.t.trim()?'a title':t.f.find(f=>f[2]&&!d.v[f[0]])?.[0];if(m)return bad(`Add ${m==='a title'?m:'“'+m+'”'} before saving.`);
+if(d.l==='std'&&a!=='std'&&t.f.some(f=>f[1]==='pin'&&d.v[f[0]]))return pop('Use a stronger lock?','<p>This item holds a PIN or CVV, but anyone using your unlocked app could open it.</p>'+btn('Choose a lock','pick')+btn('Keep Standard','save:std','s'));
+if(d.was===d.l+(d.bk||''))return commit();okLock(d,commit)},
+pick(){shut();$('[role=radiogroup]').scrollIntoView({block:'center'})},
+savelock(){const d=S.d,i=cur();if(d.l===i.l&&(d.l!=='fp'||d.bk===i.bk)){S.d=null;return go('item')}okLock(d,()=>{commit();toast('Lock changed')})},
+chkey(){ask('Current key needed','Type the current key before choosing a new one.','Unique key','Continue',()=>setkey(0,()=>{go('item');toast('Unique key changed')}))},
+show(n){S.shown[n]=!S.shown[n];draw(1)},
+copy(a){const[s,n]=a.split(':');toast(n+(s==='1'?' copied. Clears in 30 seconds.':' copied'))},
+del(){const i=cur(),n=esc(i.hid?(i.nick||'Hidden item'):i.t),f=()=>{S.items=S.items.filter(x=>x.id!==i.id);go('list');toast('Item deleted')};if(i.l==='std'){pop('Delete this item?',`<p><b>${n}</b> will be gone for good. This can’t be undone.</p>`+btn('Delete item','then','d')+btn('Keep it','shut','s'));then=f}else ask('Delete this item?',`<b>${n}</b> will be gone for good. Type your master password to confirm.`,'Master password','Delete item',f,'','d')},
+fptog(){if(S.fp){S.fp=false;draw(1);toast('Fingerprint unlock turned off')}else ask('Turn on fingerprint','If your phone also accepts your face, remove face unlock in the phone’s settings to allow fingerprint only.','Master password','Continue',()=>scan('Turn on fingerprint',()=>{S.fp=true;draw(1);toast('Fingerprint unlock turned on')}))},
+auto(){pop('Lock automatically','<p class="mut">When the app is in the background. It always locks when the screen turns off.</p>'+['Immediately','1 minute','5 minutes','15 minutes'].map(t=>opt(S.auto===t,'au:'+t,'',t,'')).join(''))},
+au(t){S.auto=t;shut();draw(1);toast('Auto-lock changed')},
+reco(){ask('New recovery code','Your current code will stop working in the app.','Master password','Continue',()=>go('new-code'))},
+type(k){S.ty=k?{k,...structuredClone(T[k])}:null;go('edit-type')},cp(k){S.ty={...structuredClone(T[k]),n:T[k].n+' copy'};go('edit-type')},
+yi(i){S.ty.i=i;draw(1)},yd(i){S.ty.f.splice(i,1);draw(1)},
+ysave(){const y=S.ty;if(!y.n.trim())return bad('Give the type a name.');T[y.k||'own'+Date.now()]={n:y.n,i:y.i,f:y.f,own:1};S.ty=null;go('types');toast('Type saved')},
+ydel(){pop('Delete this type?','<p>Items you already made keep all their fields and data.</p>'+btn('Delete type','ydel2','d')+btn('Keep it','shut','s'))},
+ydel2(){const k=S.ty.k;S.items.forEach(i=>{if(i.ty===k){i.tn=T[k].n;i.tf=T[k].f;i.ty='note';i.x=[...T[k].f,...(i.x||[])]}});delete T[k];S.ty=null;go('types');toast('Type deleted')},
+bm(m){S.bmode=m;draw(1)},
+mkb(){if(S.bmode==='own'){const x=$('#n1').value;if((x||$('#n12').value)&&x.length<12)return bad('Too short. Use at least 12 characters.');if(x!==$('#n12').value)return bad('The two passwords don’t match. Type them again.')}
+ask('Approve this backup','Type your master password to continue.','Master password','Choose where to save',()=>{S.last='Today';pop('Backup saved',`<div class="fpb">${I('ok')}</div><p style="text-align:center"><b>${S.items.length} items</b> saved to PassVault-backup.pvb</p><p class="mut" style="text-align:center">Copy it somewhere other than this phone, such as a computer or USB drive.</p>`+btn('Done','go:app-settings'),1);onX=()=>go('app-settings')})},
+rs1(){ask('Open this backup','Type the password this backup was made with.','Backup password','Open backup',()=>{pop('Replace your vault?',`<div class="box"><div class="r"><div><small>Backup made</small><b>12 December 2026</b></div></div><div class="r"><div><small>Items in the backup</small><b>9 items</b></div></div><div class="r"><div><small>Items in your vault now</small><b>${S.items.length} items, which will be replaced</b></div></div></div><p>You’ll keep using your current master password and recovery code.</p>`+btn('Replace my vault','rs2','d')+btn('Cancel','shut','s'),1)})},
+rs2(){S.items=seed();go('list');pop('Vault restored','<p>9 items are back. Items locked with Fingerprint open with their backup until you turn fingerprint on again.</p>'+btn('Turn on fingerprint now','rs3')+btn('Later','shut','s'),1)},
+rs3(){ask('Turn on fingerprint','This turns it back on for the app and for items backed up by your master password. Items with their own backup key are turned on one at a time.','Master password','Continue',()=>scan('Turn on fingerprint',()=>{S.fp=true;toast('Fingerprint turned on')}))},
+rsbad(){pop('This backup can’t be opened',note('The file is damaged or incomplete. Your vault hasn’t changed.','bad')+btn('Choose another file','shut'))},
+wipe(){if($('#w1').value.toLowerCase()==='wrong')return bad('Wrong master password. 4 tries left before a 30-second wait.');if($('#w2').value.trim().toUpperCase()!=='DELETE')return bad('Type DELETE to confirm.');S.items=[];S.kept=null;go('welcome');toast('Everything was deleted')},
+ck(a,b){b.setAttribute('aria-checked',b.getAttribute('aria-checked')!=='true')},
+key(){const x=$('#k1').value;if((x||$('#k2').value)&&x.length<8)return bad('Too short. Use at least 8 characters.');if(x!==$('#k2').value)return bad('The two keys don’t match. Type them again.');if($('.ck').getAttribute('aria-checked')!=='true')return bad('Tick the box to continue.');A.then()},
+fpchg(){go('list');pop('Fingerprint was turned off','<p>A new fingerprint was added to this phone, so we stopped fingerprint access to keep you safe. Your items open with their backup for now.</p>'+btn('Turn it back on','rs3')+btn('Later','shut','s'),1)},
+root(){go('unlock');pop('This phone is less protected','<p>This phone appears to be rooted, so other apps may be able to get around its protections. You can still use Pass Vault, but avoid keeping your most private items here.</p>'+btn('I understand','shut'))}
+};
+
+/* ---- review index ---- */
+const G=[
+['First-time setup',[['Welcome','go:welcome'],['Master password','go:setup-password'],['Recovery code','go:setup-recovery'],['Check code','go:setup-check'],['Fingerprint','go:setup-fingerprint']]],
+['Unlock and recovery',[['Unlock','go:unlock'],['Use recovery code','go:recover'],['New password','go:recover-password'],['New code','go:new-code'],['Fingerprint changed','fpchg'],['Rooted phone','root']]],
+['Items',[['Item list','go:list'],['Empty list','empty'],['Choose type','go:choose-type'],['Add banking item','new:bank'],['Add card','new:card'],['Item details','see:4'],['Change lock','see2']]],
+['Item locks',[['Fingerprint','lk1:1'],['Master password','lk1:2'],['Unique key','lk1:7'],['Hidden item','lk1:8'],['Choose a unique key','ukdemo']]],
+['Settings and data',[['Settings','go:app-settings'],['Change password','go:change-password'],['Your own types','go:types'],['Edit a type','type:car'],['Backup','go:backup'],['Restore','go:restore'],['Delete everything','go:delete-everything']]]];
+Object.assign(A,{empty(){S.items=[];go('list')},see(n){S.cur=+n;go('item')},see2(){S.cur=7;S.d=null;go('change-lock')},lk1(n){go('list');openItem(n)},ukdemo(){A.new('note');setkey(0,shut)}});
+let dark=null;
+function index(){const c=S.scr;$('#idx').innerHTML=G.map(([h,l])=>`<h2>${h}</h2><div class="l">${l.map(([n,a])=>`<button data-ix="${a}" aria-current="${a==='go:'+c}">${n}</button>`).join('')}</div>`).join('')+`<h2>Try different conditions</h2>${[['dk','Dark mode',dark??isDark()],['big','Very large text (200%)',$('#app').classList.contains('big')],['nofp','Phone has no fingerprint set up',S.nofp]].map(([k,t,v])=>`<label for="t-${k}"><input type="checkbox" id="t-${k}" data-t="${k}" ${v?'checked':''}>${t}</label>`).join('')}<div class="l"><button data-ix="reset">Bring back sample items</button></div><p>Nothing you type is saved or protected. Don’t use real passwords.</p>`}
+A.reset=()=>{S.items=seed();S.kept=null;S.d=null;go('list')};
+const isDark=()=>getComputedStyle(document.documentElement).colorScheme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme:dark)').matches);
+const menu=o=>{$('#idx').classList.toggle('on',o);$('#menu').textContent=o?'Close':'Screens';$('#menu').setAttribute('aria-expanded',o)};
+
+document.addEventListener('click',e=>{
+if(e.target.id==='menu')return menu(!$('#idx').classList.contains('on'));
+if(e.target.dataset.out)return A.shut();
+const x=e.target.closest('[data-ix]'),b=e.target.closest('[data-do]');
+if(x&&!S.items.length&&/^(see|lk1|fpchg)/.test(x.dataset.ix))S.items=seed();
+if(!x&&!b)return;const s=(x?x.dataset.ix:b.dataset.do),i=s.indexOf(':'),k=i<0?s:s.slice(0,i);if(x){shut();menu(false)}A[k](i<0?'':s.slice(i+1),b||x)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#pop').innerHTML)A.shut();if(e.key==='Enter'&&e.target.matches('#pop input,#u1'))$('.b',e.target.closest('.pop,main'))?.click()});
+document.addEventListener('input',e=>{const t=e.target,d=t.dataset;
+if(t.id==='q'){S.q=t.value;const p=t.selectionStart;draw();$('#q').focus();$('#q').setSelectionRange(p,p)}
+if(d.v)S.d.v[d.v]=t.value;if(d.k)S.d[d.k]=t.value;if(d.y)S.ty.n=t.value;
+if(t.id==='n1'){const n=t.value.length,s=n<12?(n?1:0):n<16?2:n<20?3:4;document.querySelectorAll('#mt i').forEach((b,i)=>b.classList.toggle('on',i<s));$('#ms').textContent=['At least 12 characters. Four unrelated words work well.','Too short: use at least 12 characters.','Fair. Longer is safer.','Good','Strong'][s]}
+if(d.t){const a=$('#app').classList;if(d.t==='dk'){dark=t.checked;a.toggle('dk',dark);a.toggle('lt',!dark)}if(d.t==='big')a.toggle('big',t.checked);if(d.t==='nofp'){S.nofp=t.checked;draw()}}});
+document.addEventListener('change',e=>{const n=e.target.dataset.v,c=checks[n];if(c){const r=e.target.value?c(e.target.value):true;$(`[data-w="${n}"]`).textContent=r===true?'':r}});
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==S.scr)go(h)});
+const start=d=>{const h=location.hash.slice(1);if(d?.scr&&V[d.scr])S.scr=d.scr;else if(V[h])S.scr=h;draw()};
+const hot=self.claude?.hot;hot?.snapshot?.(()=>({scr:S.scr}));hot?.ready?hot.ready(start):start(hot?.data??{});
+}
+</script></body></html>
