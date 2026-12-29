@@ -25,7 +25,7 @@ Put a tick in each box, or write down what happened instead.
 - [ ] Make a backup, and restore it on a second Android phone if you can borrow one. Every item is there and opens with its own lock.
 
 **Everyday use**
-- [ ] In Settings, tap the version line 7 times. **Password check speed** is under 2 seconds.
+- [x] In Settings, tap the version line 7 times. **Password check speed** is under 2 seconds. Owner measured 0.35 seconds on Android 16, 29 December 2026.
 - [ ] In the same menu, tap **Add 1,000 sample items**. The list scrolls and filters smoothly. Use **Delete everything** afterwards, or restore a backup.
 - [ ] Turn on TalkBack and add a login without looking.
 - [ ] Two people who have never seen the app finish setup in under 3 minutes and add a first login in under 1 minute, without help.
