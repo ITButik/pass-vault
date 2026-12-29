@@ -1,10 +1,10 @@
 # Pass Vault privacy policy
 
-> Draft. Fill in the parts in [brackets] before publishing.
+> Draft. Fill in the date before publishing.
 
 Last updated: [date]
 
-Pass Vault is made by [developer name].
+Pass Vault is made by Khushboo Kumari.
 
 **Pass Vault doesn't collect, send or share any of your data.** The app has no internet permission, no account, no ads and no analytics.
 
@@ -20,4 +20,4 @@ Pass Vault is made by [developer name].
 
 **Changes.** If this policy changes, the new version will be on this page with a new date.
 
-**Contact:** [email address]
+**Contact:** khushaboo.shashi.2026@gmail.com
