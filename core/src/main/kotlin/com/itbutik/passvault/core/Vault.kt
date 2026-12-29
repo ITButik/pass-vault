@@ -11,6 +11,13 @@ data class VaultHeader(
     val recovery: PasswordSlot,
     /** The vault key, encrypted by the fingerprint-protected hardware key. Null when turned off. */
     val fingerprintVaultKey: ByteArray? = null,
+    /** The key for Fingerprint items with a master password backup: once by a hardware key, once by the master-lock key (S3). */
+    val fingerprintItemKey: ByteArray? = null,
+    val fingerprintItemKeyBackup: ByteArray? = null,
+    /** The separate key for Fingerprint items with a unique key backup. Only the hardware key protects it (S5). */
+    val fingerprintUniqueKey: ByteArray? = null,
+    /** Says which such key an item uses, because a new one is made after the phone's fingerprints change. */
+    val fingerprintUniqueId: String? = null,
 )
 
 /** Settings that are not secret. */
@@ -46,6 +53,9 @@ sealed interface Attempt {
     /** Too many wrong recovery codes: it works again after the master password is typed (S17). */
     data object RecoveryOff : Attempt
 }
+
+/** Each use has its own hardware key, so one scan never opens more than was asked for. */
+enum class FingerprintUse { APP, MASTER_BACKUP, UNIQUE_BACKUP }
 
 /**
  * The vault's rules: set up, unlock, recover and lock. Knows nothing about screens or Android.
@@ -83,6 +93,45 @@ class Vault(
     /** Lends out the vault key. Locking waits until [use] is done, so the key is never cleared halfway. */
     @Synchronized
     internal fun <T> withVaultKey(use: (Key256) -> T): T = use(checkNotNull(vaultKey) { "Vault is locked" })
+
+    /** Checks the master password, then lends out the master-lock key until [use] is done. The vault must already be open. */
+    @Synchronized
+    internal fun useMasterLockKey(master: CharArray, use: (Key256) -> Unit): Attempt {
+        checkNotNull(vaultKey) { "Vault is locked" }
+        return tryMaster(master) { vk, mlk -> keep(vk); try { use(mlk) } finally { mlk.wipe() } }
+    }
+
+    private var comparisons = 0
+
+    /** L7. Limited, so choosing keys over and over can't be used to guess the master password without waiting. Null when over the limit. */
+    @Synchronized
+    internal fun isMasterPassword(text: CharArray): Boolean? {
+        checkNotNull(vaultKey) { "Vault is locked" }
+        if (++comparisons > MAX_COMPARISONS) return null
+        return try { openSlot(MASTER, header().master, text).run { first.wipe(); second.wipe() }; true } catch (e: WrongKeyException) { false }
+    }
+
+    internal val clockNow get() = clock
+    internal val kdfNow get() = kdf
+    internal val savedHeader get() = header()
+    @Synchronized
+    internal fun changeHeader(change: (VaultHeader) -> VaultHeader) = store.saveHeader(change(header()))
+
+    /** What the phone's hardware keys protect, as saved. Null when fingerprint is off for that use. */
+    fun sealedFingerprint(use: FingerprintUse): ByteArray? = store.header()?.run {
+        when (use) { FingerprintUse.APP -> fingerprintVaultKey; FingerprintUse.MASTER_BACKUP -> fingerprintItemKey; FingerprintUse.UNIQUE_BACKUP -> fingerprintUniqueKey }
+    }
+
+    /** For hardware keys that stopped working because the phone's fingerprints changed (L6). */
+    @Synchronized
+    fun forgetFingerprints(uses: Set<FingerprintUse> = FingerprintUse.entries.toSet()) = changeHeader { h ->
+        h.copy(
+            fingerprintVaultKey = h.fingerprintVaultKey.takeUnless { FingerprintUse.APP in uses },
+            fingerprintItemKey = h.fingerprintItemKey.takeUnless { FingerprintUse.MASTER_BACKUP in uses },
+            fingerprintUniqueKey = h.fingerprintUniqueKey.takeUnless { FingerprintUse.UNIQUE_BACKUP in uses },
+            fingerprintUniqueId = h.fingerprintUniqueId.takeUnless { FingerprintUse.UNIQUE_BACKUP in uses },
+        )
+    }
 
     @Synchronized
     fun lock() { vaultKey?.wipe(); vaultKey = null }
@@ -187,6 +236,7 @@ class Vault(
             return Attempt.Wrong(shown.triesBeforeWait, shown.waitMs)
         }
         store.saveState(before.copy(masterAttempts = Attempts(), recoveryAttempts = Attempts()).typedNow())
+        comparisons = 0
         onOpen(vk, mlk)
         return Attempt.Success
     }
@@ -237,6 +287,7 @@ class Vault(
     companion object {
         const val FORMAT = 1
         const val RECOVERY_LIMIT = 10
+        private const val MAX_COMPARISONS = 10
         const val MASTER_EVERY_MS = 7L * 24 * 3_600_000
         private const val MASTER = "master"
         private const val RECOVERY = "recovery"

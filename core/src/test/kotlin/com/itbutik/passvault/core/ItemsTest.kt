@@ -27,43 +27,44 @@ class ItemsTest {
 
     private fun login(title: String, password: String = "Bright-Fan-309") = ItemContent(title, "login", "Login", "globe",
         listOf(Field("Username", FieldKind.TEXT, "asha"), Field("Password", FieldKind.SECRET, password), Field("Hint ☂", FieldKind.LONG, "línea 1\nline 2", extra = true)), "notes")
-    private fun ItemRecord.with(lock: String = this.lock, summary: ByteArray = this.summary, itemKey: ByteArray = this.itemKey, contents: ByteArray = this.contents) =
-        ItemRecord(id, lock, createdAt, updatedAt, summary, itemKey, contents)
+    /** Saves and gives back the ID, for a Standard item. */
+    private fun add(c: ItemContent, hidden: Boolean = false, nickname: String = "") = items.save(null, c, hidden, nickname).id
+    private fun edit(id: String, c: ItemContent) = items.save(items.open(id)!!, c)
     private fun ByteArray.flipped(i: Int = size / 2) = clone().also { it[i] = (it[i].toInt() xor 1).toByte() }
     private fun refused(what: String, f: () -> Unit) = assertThrows(what, WrongKeyException::class.java) { f() }
 
     @Test fun saveListOpenEditDelete() {
-        val b = items.save(null, login("banana")); val a = items.save(null, login("Apple")); items.save(null, login("Écharpe"))
+        val b = add(login("banana")); val a = add(login("Apple")); add(login("Écharpe"))
         assertEquals(listOf("Apple", "banana", "Écharpe"), items.list().map { it.title })
         assertEquals(login("banana"), items.open(b)!!.content)
-        time = 200; items.save(b, login("cherry", "new")); assertEquals("new", items.open(b)!!.content.fields[1].value)
+        time = 200; edit(b, login("cherry", "new")); assertEquals("new", items.open(b)!!.content.fields[1].value)
         assertEquals(100L, store.rows[b]!!.createdAt); assertEquals(200L, store.rows[b]!!.updatedAt)
         items.delete(a); assertNull(items.open(a)); assertEquals(2, items.list().size)
-        assertThrows(IllegalStateException::class.java) { items.save(a, login("gone")) }
+        val stale = items.open(b)!!; items.delete(b); assertThrows(IllegalStateException::class.java) { items.save(stale, login("gone")) }; assertEquals(1, items.list().size)
     }
 
     @Test fun everyBuiltInTypeKeepsAllItsFields() = ItemTypes.BUILT_IN.forEach { t ->
         val c = ItemContent(t.name, t.id, t.name, t.icon, t.fields.map { Field(it.name, it.kind, "value of ${it.name}") })
-        assertEquals(c, items.open(items.save(null, c))!!.content)
+        assertEquals(c, items.open(add(c))!!.content)
         assertEquals("names are unique in ${t.name}", t.fields.size, t.fields.map { it.name }.toSet().size)
         assertEquals("required first in ${t.name}", t.fields.sortedBy { it.more }, t.fields)
     }
 
     @Test fun nothingWorksWhileLocked() {
-        val id = items.save(null, login("x")); vault.lock()
-        for (f in listOf({ items.list() }, { items.open(id) }, { items.save(null, login("y")) }, { items.delete(id) })) assertThrows(IllegalStateException::class.java) { f() }
+        val id = add(login("x")); vault.lock()
+        for (f in listOf({ items.list() }, { items.open(id) }, { add(login("y")) }, { items.delete(id) })) assertThrows(IllegalStateException::class.java) { f() }
         assertEquals(1, store.rows.size)
     }
 
     @Test fun itemsSurviveAMasterPasswordChange() {
-        val id = items.save(null, login("x"))
+        val id = add(login("x"))
         vault.changeMaster("mango river 42".toCharArray(), "teacup violin 9".toCharArray()); vault.lock(); vault.unlock("teacup violin 9".toCharArray())
         assertEquals(login("x"), items.open(id)!!.content)
     }
 
     @Test fun hiddenTitleAndTypeLeaveTheSummary() {
-        val id = items.save(null, login("Secret clinic"), hidden = true, nickname = " Blue folder ")
-        items.save(null, login("Other clinic"), hidden = true)
+        val id = add(login("Secret clinic"), hidden = true, nickname = " Blue folder ")
+        add(login("Other clinic"), hidden = true)
         val l = items.list()
         assertEquals(listOf("Blue folder", "Hidden item"), l.map { it.title }); assertTrue(l.all { it.hidden && it.typeId.isEmpty() && it.typeName.isEmpty() })
         // Even with the vault key, the summary holds no trace of the title or type.
@@ -74,24 +75,23 @@ class ItemsTest {
     }
 
     @Test fun alteredOrSwappedDataIsRefused() {
-        val a = items.save(null, login("a")); val b = items.save(null, login("b")); val r = store.rows[a]!!; val other = store.rows[b]!!
+        val a = add(login("a")); val b = add(login("b")); val r = store.rows[a]!!; val other = store.rows[b]!!
         fun check(what: String, changed: ItemRecord) { store.rows[a] = changed; refused(what) { items.open(a) }; store.rows[a] = r }
-        check("contents changed", r.with(contents = r.contents.flipped())); check("key changed", r.with(itemKey = r.itemKey.flipped()))
-        check("contents swapped", r.with(contents = other.contents)); check("key and contents swapped", r.with(itemKey = other.itemKey, contents = other.contents))
-        check("summary swapped", r.with(summary = other.summary)); check("lock relabelled", r.with(lock = "unique"))
+        check("contents changed", r.copy(contents = r.contents.flipped())); check("key changed", r.copy(itemKey = r.itemKey.flipped()))
+        check("contents swapped", r.copy(contents = other.contents)); check("key and contents swapped", r.copy(itemKey = other.itemKey, contents = other.contents))
+        check("summary swapped", r.copy(summary = other.summary)); check("unknown lock", r.copy(lock = "future"))
         assertEquals("a", items.open(a)!!.content.title)
-        store.rows[a] = r.with(summary = r.summary.flipped())
+        store.rows[a] = r.copy(summary = r.summary.flipped())
         assertEquals("the rest still shows", listOf("b", "Damaged item"), items.list().map { it.title }); assertTrue(items.list()[1].damaged)
     }
 
-    @Test fun everySaveUsesNewKeysAndNonces() {
-        val id = items.save(null, login("a")); val first = store.rows[id]!!; items.save(id, login("a")); val second = store.rows[id]!!
-        assertFalse(first.contents.contentEquals(second.contents)); assertFalse(first.itemKey.contentEquals(second.itemKey))
-        refused("new key") { vault.withVaultKey { vk -> Crypto.open(Key256.of(Crypto.open(vk, second.itemKey, "passvault/1/item/$id/key/standard")), first.contents, "passvault/1/item/$id/contents") } }
+    @Test fun everySaveUsesANewNonce() {
+        val id = add(login("a")); val first = store.rows[id]!!; edit(id, login("a")); val second = store.rows[id]!!
+        assertFalse(first.contents.contentEquals(second.contents)); assertTrue("same lock, same item key", first.itemKey.contentEquals(second.itemKey))
     }
 
     @Test fun thousandItemsListQuickly() {
-        repeat(1000) { items.save(null, login("Item $it")) }
+        repeat(1000) { add(login("Item $it")) }
         items.list(); val t = System.nanoTime(); assertEquals(1000, items.list().size)
         assertTrue("took ${(System.nanoTime() - t) / 1_000_000} ms", System.nanoTime() - t < 1_000_000_000)
     }

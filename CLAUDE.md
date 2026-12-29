@@ -30,6 +30,10 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 - Panels are drawn inside the main window, not as Android dialogs, so the screenshot block covers them.
 - The page title is centred with no box behind it; only real buttons are round glass. Content fades out under it (owner's choice).
 - Item records are described in `core/Items.kt`. An item's lock is part of its encryption context, so it can't be relabelled. Items carry their own field names and kinds, so they outlive a deleted type.
+- Three hardware fingerprint keys (`FingerprintUse`): the app, items with a master password backup, items with a unique key backup. One scan releases one key once. Never merge them.
+- A new lock always comes with a new item key. Saving with no new lock keeps the old one, so editing never asks again.
+- `OpenItem`, `NewLock`, `UniqueKey` and `Key256` hold live keys: close them on every path, including when the user cancels.
+- Any change to locks needs `LocksTest`, which tries every way into every kind of item.
 - Never change a saved `code` or `id` in `FieldKind`, `ItemLock` or `ItemTypes`.
 - Copied secrets are cleared by a timer and by a scheduled job, because Android can pause a background app.
 - Glass is drawn from the known backdrop (`ui/Glass.kt`), so it needs no live blur and works on Android 11.
@@ -41,12 +45,14 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 - Argon2id uses Bouncy Castle, because libsodium doesn't support 4 threads.
 - A wrong attempt is saved before the password is checked, so closing the app gives no free tries. After a phone restart the wait starts again in full.
 - Leaving a form open in the background keeps unsaved text until the vault locks.
-- Saving an item with the Master password lock asks for the master password.
+- Saving an item with the Master password lock asks for the master password. The first Fingerprint item with that backup asks for it once too, because it protects the backup copy.
+- L6: Android needs one scan per key. So the master password turns fingerprint back on for items when one is opened with it, and for the app and items together (two scans) in Settings.
+- Comparing a new unique key with the master password (L7) is limited to 10 times per unlock, so it can't be used to guess the master password.
 
 ## Phases
 1. **Foundation** (done, tested by the owner): encryption, setup, unlock, recovery code, fingerprint unlock, build pipeline
-2. **Items** (built, being tested): all built-in types, list, search, add, edit, copy, Standard lock, hidden titles
-3. **Locks:** Fingerprint, Master password and Unique key locks, waits per item
+2. **Items** (done): all built-in types, list, search, add, edit, copy, Standard lock, hidden titles
+3. **Locks** (built, being tested): Fingerprint, Master password and Unique key locks, waits per item
 4. **Backup and extras:** backup, restore, custom types, delete everything
 5. **Release:** accessibility, 1,000 items, acceptance tests, security review, Play preparation
 

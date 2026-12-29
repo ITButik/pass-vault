@@ -4,12 +4,21 @@ package com.itbutik.passvault.core
 object Rules {
     const val MASTER_MIN = 12
     const val RECOVERY_MIN = 4
+    const val UNIQUE_MIN = 8
 
     enum class Problem { TOO_SHORT, TOO_EASY, DIFFERENT }
 
     fun checkMaster(first: String, second: String): Problem? = when {
         length(first) < MASTER_MIN -> Problem.TOO_SHORT
         first.toSet().size < 4 -> Problem.TOO_EASY
+        first != second -> Problem.DIFFERENT
+        else -> null
+    }
+
+    /** L7. That it differs from the master password is checked by [Items.uniqueKey]. */
+    fun checkUnique(first: String, second: String): Problem? = when {
+        length(first) < UNIQUE_MIN -> Problem.TOO_SHORT
+        first.toSet().size < 4 || isEasyCode(first) -> Problem.TOO_EASY
         first != second -> Problem.DIFFERENT
         else -> null
     }

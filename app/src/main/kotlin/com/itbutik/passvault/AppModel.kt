@@ -7,12 +7,22 @@ import androidx.compose.foundation.text.input.clearText
 import com.itbutik.passvault.core.Attempt
 import com.itbutik.passvault.core.Field
 import com.itbutik.passvault.core.FieldKind
+import com.itbutik.passvault.core.FingerprintUse
+import com.itbutik.passvault.core.ItemContent
+import com.itbutik.passvault.core.ItemLock
 import com.itbutik.passvault.core.ItemType
 import com.itbutik.passvault.core.Items
+import com.itbutik.passvault.core.Key256
 import com.itbutik.passvault.core.ListedItem
+import com.itbutik.passvault.core.NewLock
 import com.itbutik.passvault.core.OpenItem
 import com.itbutik.passvault.core.Rules
+import com.itbutik.passvault.core.SameAsMasterException
+import com.itbutik.passvault.core.TooManyKeysException
+import com.itbutik.passvault.core.Tried
+import com.itbutik.passvault.core.UniqueKey
 import com.itbutik.passvault.core.Vault
+import com.itbutik.passvault.core.WrongKeyException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,21 +35,35 @@ import kotlinx.coroutines.withContext
 
 enum class FingerprintStatus { READY, NOT_SET_UP, UNAVAILABLE }
 
-/** The phone's fingerprint check. onFail gets null when the user simply cancelled. */
+/** Why a scan ended without a fingerprint. [text] is null when nothing went wrong, and [useOther] is false when the user simply backed out. */
+class ScanEnd(val text: String?, val useOther: Boolean = true)
+
+/** The phone's fingerprint check. Every call needs a new scan. */
 interface FingerprintPort {
     fun status(): FingerprintStatus
-    fun turnOn(onReleased: (seal: (ByteArray) -> ByteArray) -> Unit, onFail: (String?) -> Unit)
-    fun unlock(sealed: ByteArray, onReleased: (open: (ByteArray) -> ByteArray) -> Unit, onChanged: () -> Unit, onFail: (String?) -> Unit)
+    /** False when the phone's fingerprints changed and this key was cancelled. */
+    fun works(use: FingerprintUse, sealed: ByteArray): Boolean
+    fun turnOn(use: FingerprintUse, title: String, onReleased: (seal: (ByteArray) -> ByteArray) -> Unit, onFail: (ScanEnd) -> Unit)
+    fun unlock(use: FingerprintUse, title: String, other: String, sealed: ByteArray, onReleased: (open: (ByteArray) -> ByteArray) -> Unit, onChanged: () -> Unit, onFail: (ScanEnd) -> Unit)
 }
+
+/** A panel that asks for the master password or an item's unique key. */
+class Ask(
+    val title: String, val text: String, val label: String, val button: String,
+    /** The item whose unique key is asked for. Null for the master password. */
+    val keyOf: String? = null, val danger: Boolean = false, val onForgot: (() -> Unit)? = null, val onTyped: (String) -> Unit,
+)
+/** A panel for choosing a unique key. */
+class AskNewKey(val backup: Boolean, val onKey: (UniqueKey) -> Unit)
 
 enum class Screen(val back: Screen? = null) {
     LOADING, WELCOME, NEW_MASTER(WELCOME), NEW_RECOVERY(NEW_MASTER), SETUP_FINGERPRINT,
     UNLOCK, RECOVER(UNLOCK), RECOVER_MASTER(UNLOCK),
-    HOME, CHOOSE_TYPE(HOME), EDIT_ITEM(HOME), ITEM(HOME), SETTINGS(HOME), CHANGE_MASTER(SETTINGS), CHANGE_RECOVERY(SETTINGS);
+    HOME, CHOOSE_TYPE(HOME), EDIT_ITEM(HOME), ITEM(HOME), CHANGE_LOCK(ITEM), SETTINGS(HOME), CHANGE_MASTER(SETTINGS), CHANGE_RECOVERY(SETTINGS);
 
     val needsOpenVault get() = this !in setOf(LOADING, WELCOME, NEW_MASTER, NEW_RECOVERY, UNLOCK, RECOVER, RECOVER_MASTER)
 }
-enum class Sheet { ROOTED, FINGERPRINT_CHANGED, TURN_ON_FINGERPRINT, AUTO_LOCK, TEST_TOOLS, UNSAVED, ADD_FIELD, DELETE_ITEM, DAMAGED }
+enum class Sheet { ROOTED, FINGERPRINT_CHANGED, TURN_ON_FINGERPRINT, AUTO_LOCK, TEST_TOOLS, UNSAVED, ADD_FIELD, DELETE_ITEM, DAMAGED, ASK, NEW_KEY, STRONGER_LOCK, FINGERPRINT_BACK }
 
 data class Ui(
     val screen: Screen = Screen.LOADING, val sheet: Sheet? = null,
@@ -48,7 +72,8 @@ data class Ui(
     val fingerprintOn: Boolean = false, val fingerprintUsable: Boolean = false, val autoLockMs: Long = 60_000,
     /** Null until the list has been read. */
     val items: List<ListedItem>? = null, val filter: String? = null,
-    val open: OpenItem? = null, val draft: Draft? = null,
+    val open: OpenItem? = null, val draft: Draft? = null, val lockChoice: ItemLock = ItemLock.STANDARD,
+    val ask: Ask? = null, val askNewKey: AskNewKey? = null,
 )
 
 class AppModel(
@@ -65,7 +90,7 @@ class AppModel(
     private var inFront = false
     private var lockedByHand = false
     private var idleJob: Job? = null
-    private var damagedId: String? = null
+    private var damaged: ListedItem? = null
     val search = TextFieldState()
 
     fun start(load: () -> Unit, locked: Flow<Unit>) {
@@ -99,10 +124,10 @@ class AppModel(
         // The vault may have been locked while something was being saved or opened.
         val screen = if (target.needsOpenVault && !vault.isUnlocked) Screen.UNLOCK else target
         if (screen != Screen.EDIT_ITEM) { state.value.draft?.clear(); state.update { it.copy(draft = null) } }
-        if (screen != Screen.EDIT_ITEM && screen != Screen.ITEM) state.update { it.copy(open = null) }
+        if (screen !in setOf(Screen.EDIT_ITEM, Screen.ITEM, Screen.CHANGE_LOCK)) hold(null)
         if (!screen.needsOpenVault) { search.clearText(); state.update { it.copy(items = null, filter = null) } }
         if (screen == Screen.WELCOME || screen == Screen.UNLOCK || screen == Screen.HOME) forget()
-        state.update { it.copy(screen = screen, sheet = null, error = null, message = null) }
+        state.update { it.copy(screen = screen, sheet = null, ask = null, askNewKey = null, error = null, message = null) }
         refresh()
         touched()
         if (screen == Screen.HOME) loadItems()
@@ -118,8 +143,8 @@ class AppModel(
         return true
     }
 
-    fun show(sheet: Sheet) = state.update { it.copy(sheet = sheet, error = null, message = null) }
-    fun closeSheet() = state.update { it.copy(sheet = null, error = null) }
+    fun show(sheet: Sheet) = state.update { it.copy(sheet = sheet, ask = null, askNewKey = null, error = null, message = null) }
+    fun closeSheet() = state.update { it.copy(sheet = null, ask = null, askNewKey = null, error = null) }
 
     private fun refresh() = state.update {
         val status = fingerprint?.status() ?: FingerprintStatus.UNAVAILABLE
@@ -163,11 +188,11 @@ class AppModel(
         val port = fingerprint ?: return
         val sealed = vault.fingerprintBlob() ?: return
         askedOnce = true
-        port.unlock(sealed, onReleased = { open ->
+        port.unlock(FingerprintUse.APP, "Unlock Pass Vault", "Use master password", sealed, onReleased = { open ->
             busy({ vault.unlockWithFingerprint(open) }) { go(Screen.HOME) }
         }, onChanged = {
-            busy({ vault.turnOffFingerprint() }) { refresh(); show(Sheet.FINGERPRINT_CHANGED) }
-        }, onFail = { fail(it) })
+            busy({ dropDeadKeys(port) }) { refresh(); show(Sheet.FINGERPRINT_CHANGED) }
+        }, onFail = { end -> fail(end.text?.let { "$it Type your master password." }) })
     }
 
     fun checkCode(code: String) {
@@ -195,15 +220,66 @@ class AppModel(
 
     fun filter(typeId: String?) = state.update { it.copy(filter = typeId) }
 
-    fun openItem(id: String) = busy({ runCatching { items.open(id) } }) { r ->
-        val item = r.getOrNull()
-        when {
-            !vault.isUnlocked -> {}
-            item != null -> { state.update { it.copy(open = item) }; go(Screen.ITEM) }
-            r.isFailure -> { damagedId = id; show(Sheet.DAMAGED) }
-            else -> go(Screen.HOME)
+    /** Keeps one open item at a time, and clears the keys of the one before (S16). */
+    private fun hold(item: OpenItem?) {
+        val before = state.value.open
+        if (before !== item) before?.close()
+        state.update { it.copy(open = item) }
+    }
+
+    fun openItem(id: String) {
+        val item = state.value.items?.firstOrNull { it.id == id } ?: return
+        when (item.lock) {
+            null -> showDamaged(item)
+            ItemLock.STANDARD -> opening(item) { items.open(id) }
+            ItemLock.MASTER, ItemLock.UNIQUE -> askToOpen(item, if (item.lock == ItemLock.MASTER) "“${item.title}” asks for it every time." else "Type the key you made for “${item.title}”.")
+            ItemLock.FINGERPRINT, ItemLock.FINGERPRINT_UNIQUE -> scanToOpen(item)
         }
     }
+
+    private fun opened(item: OpenItem) { hold(item); go(Screen.ITEM) }
+    private fun showDamaged(item: ListedItem) { damaged = item; show(Sheet.DAMAGED) }
+
+    private fun opening(item: ListedItem, job: () -> OpenItem?) = busy({ runCatching(job) }) { r ->
+        when {
+            !vault.isUnlocked -> r.getOrNull()?.close()
+            r.isFailure -> showDamaged(item)
+            else -> r.getOrNull()?.let(::opened) ?: go(Screen.HOME)
+        }
+    }
+
+    private fun scanToOpen(item: ListedItem) {
+        val port = fingerprint
+        val backup = "Open “${item.title}” with its backup."
+        if (port?.status() != FingerprintStatus.READY) return askToOpen(item, "Fingerprint isn’t available right now. $backup")
+        val changed = { askToOpen(item, "Fingerprint stopped working for this item because the fingerprints on this phone changed. $backup", offerFingerprint = true) }
+        busy({ runCatching { items.sealedFingerprintKey(item.id) } }) { r ->
+            if (r.isFailure) return@busy showDamaged(item)
+            val sealed = r.getOrNull() ?: return@busy changed()
+            port.unlock(use(item.lock!!), "Open “${item.title}”", if (item.lock!!.uniqueKey) "Use unique key" else "Use master password", sealed, onReleased = { open ->
+                opening(item) { items.openWithFingerprint(item.id, open) }
+            }, onChanged = { busy({ dropDeadKeys(port) }) { refresh(); changed() } }, onFail = { end -> if (end.useOther) askToOpen(item, listOfNotNull(end.text, backup).joinToString(" ")) })
+        }
+    }
+
+    /** Asks for the master password or the unique key, whichever this item uses by itself or as its backup. */
+    private fun askToOpen(item: ListedItem, text: String, offerFingerprint: Boolean = false) {
+        val byKey = item.lock!!.uniqueKey
+        val done = { open: OpenItem -> opened(open); if (offerFingerprint && state.value.open === open) show(Sheet.FINGERPRINT_BACK) }
+        val panel = Ask(
+            if (byKey) "Unique key needed" else "Master password needed", text, if (byKey) "Unique key" else "Master password", "Open item",
+            keyOf = item.id.takeIf { byKey }, onForgot = if (byKey) ({ askToDelete(item.id, item.title) }) else null,
+        ) { typed ->
+            if (typed.isEmpty()) fail(if (byKey) "Type the unique key." else "Type your master password.")
+            else attemptFor(if (byKey) KEY else MASTER, { if (byKey) items.openWithUniqueKey(item.id, typed.toCharArray()) else items.openWithMaster(item.id, typed.toCharArray()) }, item, done)
+        }
+        if (byKey) busy({ items.prepareUniqueKey(item.id) }) { ask(panel) } else ask(panel)
+    }
+
+    private fun ask(panel: Ask) { show(Sheet.ASK); state.update { it.copy(ask = panel) } }
+
+    private fun askMaster(title: String, text: String, button: String, danger: Boolean = false, onTyped: (String) -> Unit) =
+        ask(Ask(title, text, "Master password", button, danger = danger) { if (it.isEmpty()) fail("Type your master password.") else onTyped(it) })
 
     fun copy(field: Field) {
         val text = if (field.kind == FieldKind.CARD) field.value.filter { it.isLetterOrDigit() } else field.value
@@ -223,22 +299,126 @@ class AppModel(
         if (problem == null) closeSheet() else fail(problem)
     }
 
-    fun saveItem() {
+    fun saveItem(keepStandard: Boolean = false) {
         val d = state.value.draft ?: return
         closeSheet()
         d.missing()?.let { return fail("Add $it before saving.") }
-        val content = d.content(); val hidden = d.hidden; val nickname = d.nickname.typed
-        busy({ items.open(items.save(d.id, content, hidden, nickname)) }) { saved ->
-            state.update { it.copy(open = saved, filter = null) }
+        if (d.shouldSuggestLock && !keepStandard) return show(Sheet.STRONGER_LOCK)
+        setUpLock(d.lock, d.item?.lock) { lock -> save(d.item, d.content(), d.hidden, d.nickname.typed, lock, "Changes saved") }
+    }
+    fun pickLock() { closeSheet(); state.value.draft?.let { it.showLocks++ } }
+
+    private fun save(item: OpenItem?, content: ItemContent, hidden: Boolean, nickname: String, lock: NewLock?, done: String) =
+        busy({ try { items.save(item, content, hidden, nickname, lock) } finally { lock?.close() } }) { saved ->
+            hold(saved)
+            state.update { it.copy(filter = null) }
             search.clearText()
-            if (d.id == null) { go(Screen.HOME); say("Item saved") } else { go(Screen.ITEM); say("Changes saved") }
+            if (item == null) { go(Screen.HOME); say("Item saved") } else { go(Screen.ITEM); say(done) }
+        }
+
+    fun askToDelete() { state.value.open?.let { if (it.lock == ItemLock.STANDARD) show(Sheet.DELETE_ITEM) else askToDelete(it.id, it.content.title) } }
+    /** L10: a locked item can go with the master password alone. */
+    private fun askToDelete(id: String, name: String) = askMaster("Delete this item?", "“$name” will be gone for good. Type your master password to confirm.", "Delete item", danger = true) { typed ->
+        attempt(MASTER, { items.delete(id, typed.toCharArray()) }) { deleted() }
+    }
+    fun deleteDamaged() { val d = damaged ?: return; if (d.lock == ItemLock.STANDARD) delete(d.id) else askToDelete(d.id, d.title) }
+    fun deleteItem() { delete((state.value.open ?: return).id) }
+    private fun delete(id: String) = busy({ items.delete(id) }) { deleted() }
+    private fun deleted() { damaged = null; go(Screen.HOME); say("Item deleted") }
+
+    // ---- locks ----
+
+    fun changeLock() { val item = state.value.open ?: return; go(Screen.CHANGE_LOCK); state.update { it.copy(lockChoice = item.lock) } }
+    fun chooseLock(lock: ItemLock) = state.update { it.copy(lockChoice = lock, error = null) }
+
+    fun saveLock() {
+        val item = state.value.open ?: return
+        val lock = state.value.lockChoice
+        if (lock == item.lock) go(Screen.ITEM) else setUpLock(lock, item.lock) { relock(item, it, "Lock changed") }
+    }
+    private fun relock(item: OpenItem, lock: NewLock?, done: String) = save(item, item.content, item.hidden, item.nickname, lock, done)
+
+    /** L9: the current key first, unless the item was opened by fingerprint. */
+    fun changeUniqueKey() {
+        val item = state.value.open ?: return
+        if (item.lock == ItemLock.FINGERPRINT_UNIQUE) return setUpLock(item.lock, null) { relock(item, it, "Unique key changed") }
+        busy({ items.prepareUniqueKey(item.id) }) {
+            ask(Ask("Current key needed", "Type the current key before choosing a new one.", "Unique key", "Continue", keyOf = item.id) { typed ->
+                if (typed.isEmpty()) fail("Type the unique key.")
+                else attemptFor(KEY, { items.openWithUniqueKey(item.id, typed.toCharArray()) }) { it.close(); setUpLock(ItemLock.UNIQUE, null) { lock -> relock(item, lock, "Unique key changed") } }
+            })
         }
     }
 
-    fun deleteItem() {
-        val id = state.value.open?.id ?: damagedId ?: return
-        busy({ items.delete(id) }) { damagedId = null; go(Screen.HOME); say("Item deleted") }
+    /** Asks for whatever [target] needs, then hands over the lock. Null means the item keeps the lock it has. */
+    private fun setUpLock(target: ItemLock, now: ItemLock?, done: (NewLock?) -> Unit) {
+        when (target) {
+            now -> done(null)
+            ItemLock.STANDARD -> done(NewLock.standard())
+            ItemLock.MASTER -> askMaster("Confirm your master password", "You’ll need it every time you open this item.", "Save item") { typed ->
+                attemptFor(MASTER, { items.masterLock(typed.toCharArray()) }) { closeSheet(); done(it) }
+            }
+            ItemLock.UNIQUE -> askNewKey(backup = false) { done(NewLock.unique(it)) }
+            ItemLock.FINGERPRINT -> fingerprintKey(target, {}) { done(NewLock.fingerprint(it)) }
+            ItemLock.FINGERPRINT_UNIQUE -> askNewKey(backup = true) { key -> fingerprintKey(target, key::close) { done(NewLock.fingerprint(it, key)) } }
+        }
     }
+
+    private fun askNewKey(backup: Boolean, done: (UniqueKey) -> Unit) { show(Sheet.NEW_KEY); state.update { it.copy(askNewKey = AskNewKey(backup) { key -> closeSheet(); done(key) }) } }
+
+    fun chooseUniqueKey(first: String, second: String, understood: Boolean) {
+        val panel = state.value.askNewKey ?: return
+        if (!passes(Rules.checkUnique(first, second), KEY_PROBLEMS)) return
+        if (!understood) return fail("Tick the box to show you understand.")
+        busy({ runCatching { items.uniqueKey(first.toCharArray()) } }) { r ->
+            r.onSuccess(panel.onKey).onFailure {
+                fail(when (it) {
+                    is SameAsMasterException -> "Choose a key that’s different from your master password."
+                    is TooManyKeysException -> "Too many keys tried. Lock the app, unlock it with your master password, then try again."
+                    else -> "Something went wrong and nothing was changed. Please try again."
+                })
+            }
+        }
+    }
+
+    private fun use(lock: ItemLock) = if (lock.uniqueKey) FingerprintUse.UNIQUE_BACKUP else FingerprintUse.MASTER_BACKUP
+
+    /** Gets the key behind Fingerprint items by a scan. The first time, or after the phone's fingerprints changed, it is made or turned back on. */
+    private fun fingerprintKey(lock: ItemLock, onFail: () -> Unit, done: (Key256) -> Unit) {
+        val port = fingerprint
+        val stop = { text: String? -> onFail(); fail(text) }
+        if (port?.status() != FingerprintStatus.READY) return stop("Fingerprint isn’t available right now. Choose another lock.")
+        val turnOn = { key: Key256 ->
+            port.turnOn(use(lock), "Lock with your fingerprint", onReleased = { seal ->
+                busy({ runCatching { items.turnOnFingerprint(lock, key, seal) } }) { r ->
+                    if (r.isSuccess) { refresh(); done(key) } else { key.wipe(); stop("Fingerprint didn’t work, so nothing was saved. Try again.") }
+                }
+            }, onFail = { end -> key.wipe(); stop(end.text?.let { "$it Nothing was saved. Try again." }) })
+        }
+        val sealed = items.sealedFingerprintKey(lock)
+        when {
+            sealed != null -> port.unlock(use(lock), "Lock with your fingerprint", "Cancel", sealed, onReleased = { open ->
+                busy({ runCatching { items.fingerprintKeyFromScan(lock, open) } }) { r -> r.onSuccess(done).onFailure { stop("Fingerprint didn’t work, so nothing was saved. Try again.") } }
+            }, onChanged = { busy({ dropDeadKeys(port) }) { refresh(); fingerprintKey(lock, onFail, done) } }, onFail = { end -> stop(end.text?.let { "$it Nothing was saved. Try again." }) })
+            lock == ItemLock.FINGERPRINT -> askMaster("Confirm your master password", "It’s the backup if your fingerprint doesn’t work. You’re asked only when fingerprint is first turned on for items.", "Continue") { typed ->
+                attemptFor(MASTER, { items.fingerprintKeyFromMaster(typed.toCharArray()) }) { closeSheet(); turnOn(it) }
+            }
+            else -> turnOn(items.newFingerprintKey())
+        }
+    }
+
+    /** L6: the item was just opened with its backup, so fingerprint can work again. */
+    fun turnFingerprintBackOn() {
+        val item = state.value.open ?: return
+        closeSheet()
+        val done = { refresh(); say("Fingerprint turned back on") }
+        if (item.lock == ItemLock.FINGERPRINT_UNIQUE) return fingerprintKey(item.lock, {}) { key -> busy({ try { items.reconnectFingerprint(item, key) } finally { key.wipe() } }) { done() } }
+        fingerprint?.turnOn(FingerprintUse.MASTER_BACKUP, "Turn fingerprint back on", onReleased = { seal -> busy({ items.turnOnFingerprint(item, seal) }) { done() } }, onFail = { end -> end.text?.let(::say) })
+    }
+
+    /** L6: only the keys that the phone cancelled are forgotten, so one that was just turned on stays on. */
+    private fun dropDeadKeys(port: FingerprintPort) =
+        vault.forgetFingerprints(FingerprintUse.entries.filter { use -> vault.sealedFingerprint(use)?.let { !port.works(use, it) } == true }.toSet())
 
     /** The form changed, so an old error may no longer be true. */
     fun typing() { fail(null); touched() }
@@ -246,7 +426,7 @@ class AppModel(
     /** L3: restarts the countdown that closes an open item. Call on every touch and key press. */
     fun touched() {
         idleJob?.cancel()
-        val editing = when (state.value.screen) { Screen.ITEM -> false; Screen.EDIT_ITEM -> true; else -> return }
+        val editing = when (state.value.screen) { Screen.ITEM -> false; Screen.EDIT_ITEM, Screen.CHANGE_LOCK -> true; else -> return }
         idleJob = viewModelScope.launch {
             delay(if (editing) EDIT_IDLE_MS else ITEM_IDLE_MS)
             go(Screen.HOME)
@@ -255,7 +435,7 @@ class AppModel(
     }
 
     /** L3: an open item closes when the app goes to the background. A form stays until the vault locks. */
-    fun onLeave() { if (state.value.screen == Screen.ITEM) go(Screen.HOME) }
+    fun onLeave() { if (state.value.screen in setOf(Screen.ITEM, Screen.CHANGE_LOCK)) go(Screen.HOME) }
 
     // ---- settings ----
 
@@ -273,12 +453,27 @@ class AppModel(
 
     /** During setup the master password was only just typed, so it isn't asked for again. */
     fun turnOnFingerprint(master: String?, done: () -> Unit) {
-        val scan = {
-            fingerprint?.turnOn(onReleased = { seal -> busy({ vault.turnOnFingerprint(seal) }) { closeSheet(); refresh(); done() } }, onFail = { fail(it) })
+        val port = fingerprint ?: return
+        val failed = { end: ScanEnd -> fail(end.text?.let { "$it Try again, or keep using your master password." }) }
+        val scan = { then: () -> Unit ->
+            port.turnOn(FingerprintUse.APP, "Turn on fingerprint", onReleased = { seal -> busy({ vault.turnOnFingerprint(seal) }) { closeSheet(); refresh(); then() } }, onFail = failed)
         }
-        if (master == null) { scan(); return }
+        if (master == null) return scan(done)
         if (master.isEmpty()) return fail("Type your master password.")
-        attempt(MASTER, { vault.confirmMaster(master.toCharArray()) }) { scan() }
+        busy({ dropDeadKeys(port) }) {
+            // L6: the same password turns fingerprint back on for items that use it as their backup. Android needs a scan for each.
+            if (!items.masterBackupIsOff) attempt(MASTER, { vault.confirmMaster(master.toCharArray()) }) { scan(done) }
+            else attemptFor(MASTER, { items.fingerprintKeyFromMaster(master.toCharArray()) }) { key ->
+                port.turnOn(FingerprintUse.APP, "Turn on fingerprint", onReleased = { seal ->
+                    busy({ vault.turnOnFingerprint(seal) }) {
+                        closeSheet(); refresh(); done()
+                        port.turnOn(FingerprintUse.MASTER_BACKUP, "Scan again for your items", onReleased = { sealItems ->
+                            busy({ try { items.turnOnFingerprint(ItemLock.FINGERPRINT, key, sealItems) } finally { key.wipe() } }) { done() }
+                        }, onFail = { key.wipe() })
+                    }
+                }, onFail = { key.wipe(); failed(it) })
+            }
+        }
     }
 
     fun turnOffFingerprint() = busy({ vault.turnOffFingerprint() }) { refresh(); say("Fingerprint unlock turned off") }
@@ -292,7 +487,7 @@ class AppModel(
 
     /** Seconds left before the current screen accepts another try. */
     fun waitSeconds(): Int {
-        val ms = if (state.value.screen == Screen.RECOVER) vault.recoveryWaitMs() else vault.masterWaitMs()
+        val ms = state.value.ask?.keyOf?.let(items::uniqueKeyWaitMs) ?: if (state.value.screen == Screen.RECOVER) vault.recoveryWaitMs() else vault.masterWaitMs()
         return ((ms + 999) / 1000).toInt()
     }
     val recoveryOff get() = vault.recoveryOff
@@ -317,7 +512,8 @@ class AppModel(
         }
     }
 
-    private fun attempt(what: String, job: () -> Attempt, done: () -> Unit) = busy(job) { r ->
+    private fun attempt(what: String, job: () -> Attempt, done: () -> Unit) = busy(job) { answer(what, it, done) }
+    private fun answer(what: String, r: Attempt, done: () -> Unit) {
         when (r) {
             Attempt.Success -> done()
             is Attempt.Wrong -> fail(when {
@@ -330,17 +526,27 @@ class AppModel(
         }
     }
 
-    override fun onCleared() { forget(); state.value.draft?.clear() }
+    /** The same, for a password or key that gives something back. [item] is the one being opened, in case it is damaged. */
+    private fun <T> attemptFor(what: String, job: () -> Tried<T>, item: ListedItem? = null, done: (T) -> Unit) =
+        busy({ try { job() } catch (e: WrongKeyException) { if (item == null) throw e else null } }) { r -> if (r == null) showDamaged(item!!) else answer(what, r.attempt) { done(r.value!!) } }
+
+    override fun onCleared() { forget(); state.value.draft?.clear(); hold(null) }
 
     private companion object {
         const val ITEM_IDLE_MS = 60_000L
         const val EDIT_IDLE_MS = 300_000L
         const val MASTER = "master password"
         const val CODE = "recovery code"
+        const val KEY = "unique key"
         val MASTER_PROBLEMS = mapOf(
             Rules.Problem.TOO_SHORT to "Too short. Use at least 12 characters.",
             Rules.Problem.TOO_EASY to "Too easy to guess. Use more than a few different characters.",
             Rules.Problem.DIFFERENT to "The two passwords don’t match. Type them again.",
+        )
+        val KEY_PROBLEMS = mapOf(
+            Rules.Problem.TOO_SHORT to "Too short. Use at least 8 characters.",
+            Rules.Problem.TOO_EASY to "Too easy to guess. Use more than a few different characters.",
+            Rules.Problem.DIFFERENT to "The two keys don’t match. Type them again.",
         )
         val CODE_PROBLEMS = mapOf(
             Rules.Problem.TOO_SHORT to "Too short. Use at least 4 characters.",

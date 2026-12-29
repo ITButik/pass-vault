@@ -3,7 +3,7 @@ import re, subprocess, sys, time, xml.etree.ElementTree as ET
 
 APP = "com.itbutik.passvault.test"
 PW, PW2, CODE = "mangoRiver42x", "teacupViolin9", "k7m2"
-ITEM, SECRET = "SampleShop", "PapayaKite77"
+ITEM, SECRET, KEY = "SampleShop", "PapayaKite77", "copperTide58"
 
 def adb(*a, check=True):
     try: return subprocess.run(["adb", *a], capture_output=True, text=True, check=check, timeout=60).stdout
@@ -105,12 +105,19 @@ start(); see(ITEM)
 if paste(): fail("The copied password was still on the clipboard")
 hide_keyboard(); step("copied password cleared after 30 seconds")
 
+tap("Clear search"); hide_keyboard(); tap(ITEM); tap("Change lock"); tap("Unique key"); tap("Save lock")
+fill("Unique key", KEY); fill("Type the key again", KEY); tap("I understand"); tap("Save key"); see("Delete item"); step("item locked with a unique key")
+tap("Back"); tap(ITEM); see("Unique key needed"); fill("Unique key", "wrongwrong11"); tap("Open item"); see("4 tries left"); step("wrong unique key refused")
+def open_locked():
+    tap(ITEM); see("Unique key needed"); fill("Unique key", KEY); tap("Open item"); see("Copy Password"); tap("Show Password"); see(SECRET); tap("Back"); see("Search titles")
+adb("shell", "am", "force-stop", APP); start(); see("Unlock your vault"); fill("Master password", PW); tap("Unlock"); see(ITEM); open_locked(); step("right unique key opens it after a restart")
+
 adb("shell", "input", "keyevent", "26"); time.sleep(3); adb("shell", "input", "keyevent", "224"); adb("shell", "wm", "dismiss-keyguard"); start()
 see("Unlock your vault"); step("locked when the screen turned off")
 tap("Forgot it? Use recovery code"); fill("Recovery code", CODE); tap("Continue"); see("Your code is correct")
 fill("New master password", PW2); fill("Type it again", PW2); tap("Continue"); see(ITEM); step("recovery code set a new master password")
-tap("Lock now"); fill("Master password", PW2); tap("Unlock"); see(ITEM); step("new password works")
+tap("Lock now"); fill("Master password", PW2); tap("Unlock"); see(ITEM); open_locked(); step("new password works, and the unique key still opens its item")
 if adb("logcat", "-d", "-b", "crash", check=False).strip(): fail("The app crashed")
 log = adb("logcat", "-d", check=False)
-if any(s in log for s in (PW, PW2, SECRET, ITEM)): fail("A password was written to the phone's log")
+if any(s in log for s in (PW, PW2, SECRET, ITEM, KEY)): fail("A password was written to the phone's log")
 step("nothing private in the log")

@@ -38,6 +38,10 @@ class HeaderRow(
     @Embedded(prefix = "master_") val master: SlotRow,
     @Embedded(prefix = "recovery_") val recovery: SlotRow,
     @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val fingerprintVaultKey: ByteArray?,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val fingerprintItemKey: ByteArray?,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val fingerprintItemKeyBackup: ByteArray?,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val fingerprintUniqueKey: ByteArray?,
+    val fingerprintUniqueId: String?,
 )
 
 class AttemptsRow(val failures: Int, val waitMs: Long, val startedAt: Long, val boot: Int)
@@ -57,6 +61,12 @@ class ItemRow(
     @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val summary: ByteArray,
     @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val itemKey: ByteArray,
     @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val contents: ByteArray,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val backupKey: ByteArray?,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val salt: ByteArray?,
+    val memoryKiB: Int?, val iterations: Int?, val threads: Int?,
+    val fingerprintId: String?,
+    @ColumnInfo(defaultValue = "0") val failures: Int, @ColumnInfo(defaultValue = "0") val waitMs: Long,
+    @ColumnInfo(defaultValue = "0") val waitFrom: Long, @ColumnInfo(defaultValue = "0") val waitBoot: Int,
 )
 class HeadRow(val id: String, val lock: String, val summary: ByteArray)
 
@@ -72,8 +82,8 @@ interface VaultDao {
     @Query("DELETE FROM items WHERE id = :id") fun deleteItem(id: String)
 }
 
-/** Version 2 added the items table. */
-@Database(entities = [HeaderRow::class, StateRow::class, ItemRow::class], version = 2, autoMigrations = [AutoMigration(1, 2)])
+/** Version 2 added the items table. Version 3 added item locks. */
+@Database(entities = [HeaderRow::class, StateRow::class, ItemRow::class], version = 3, autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3)])
 abstract class VaultDb : RoomDatabase() { abstract fun dao(): VaultDao }
 
 /** Keeps the last saved values in memory, so reading them never touches the disk after [load]. */
@@ -84,7 +94,7 @@ class RoomVaultStore(private val db: VaultDb) : VaultStore, ItemStore {
 
     /** Call once, off the main thread, before using the vault. */
     fun load() {
-        header = dao.header()?.run { VaultHeader(formatVersion, master.slot(), recovery.slot(), fingerprintVaultKey) }
+        header = dao.header()?.run { VaultHeader(formatVersion, master.slot(), recovery.slot(), fingerprintVaultKey, fingerprintItemKey, fingerprintItemKeyBackup, fingerprintUniqueKey, fingerprintUniqueId) }
         state = dao.state()?.run { VaultState(master.attempts(), recovery.attempts(), autoLockMs, masterTypedAt, masterTypedBoot) } ?: VaultState()
     }
 
@@ -92,7 +102,7 @@ class RoomVaultStore(private val db: VaultDb) : VaultStore, ItemStore {
     override fun state() = state
 
     override fun saveHeader(header: VaultHeader) {
-        dao.save(HeaderRow(1, header.formatVersion, header.master.row(), header.recovery.row(), header.fingerprintVaultKey))
+        dao.save(HeaderRow(1, header.formatVersion, header.master.row(), header.recovery.row(), header.fingerprintVaultKey, header.fingerprintItemKey, header.fingerprintItemKeyBackup, header.fingerprintUniqueKey, header.fingerprintUniqueId))
         this.header = header
     }
 
@@ -102,8 +112,13 @@ class RoomVaultStore(private val db: VaultDb) : VaultStore, ItemStore {
     }
 
     override fun heads() = dao.heads().map { ItemHead(it.id, it.lock, it.summary) }
-    override fun item(id: String) = dao.item(id)?.run { ItemRecord(id, lock, createdAt, updatedAt, summary, itemKey, contents) }
-    override fun saveItem(record: ItemRecord) = record.run { dao.save(ItemRow(id, lock, createdAt, updatedAt, summary, itemKey, contents)) }
+    override fun item(id: String) = dao.item(id)?.run {
+        ItemRecord(id, lock, createdAt, updatedAt, summary, itemKey, contents, backupKey, salt,
+            if (memoryKiB != null && iterations != null && threads != null) KdfParams(memoryKiB, iterations, threads) else null, fingerprintId, Attempts(failures, waitMs, waitFrom, waitBoot))
+    }
+    override fun saveItem(record: ItemRecord) = record.run { 
+        dao.save(ItemRow(id, lock, createdAt, updatedAt, summary, itemKey, contents, backupKey, salt, kdf?.memoryKiB, kdf?.iterations, kdf?.threads, fingerprintId, attempts.failures, attempts.waitMs, attempts.startedAt, attempts.boot))
+    }
     override fun deleteItem(id: String) = dao.deleteItem(id)
 
     fun eraseAll() { db.clearAllTables(); load() }

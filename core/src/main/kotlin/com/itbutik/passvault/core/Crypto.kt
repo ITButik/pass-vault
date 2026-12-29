@@ -20,8 +20,12 @@ class Key256 internal constructor(private val bytes: ByteArray) {
     private var wiped = false
 
     /** The raw key. Don't keep a reference: it is zeroed by [wipe]. */
-    fun raw(): ByteArray { check(!wiped) { "Key was already cleared" }; return bytes }
-    fun wipe() { bytes.fill(0); wiped = true }
+    @Synchronized fun raw(): ByteArray { check(!wiped) { "Key was already cleared" }; return bytes }
+    @Synchronized fun wipe() { bytes.fill(0); wiped = true }
+    /** A separate copy, for something that outlives this key. */
+    @Synchronized fun copy() = Key256(raw().clone())
+    /** Copies the key in one step, so clearing it at the same moment can never leave data encrypted with half a key. */
+    @Synchronized internal fun spec() = SecretKeySpec(raw(), "AES")
 
     companion object {
         const val SIZE = 32
@@ -49,7 +53,7 @@ object Crypto {
     fun seal(key: Key256, plain: ByteArray, context: String): ByteArray {
         val nonce = randomBytes(NONCE_SIZE)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key.raw(), "AES"), GCMParameterSpec(TAG_BITS, nonce))
+        cipher.init(Cipher.ENCRYPT_MODE, key.spec(), GCMParameterSpec(TAG_BITS, nonce))
         cipher.updateAAD(context.toByteArray())
         return nonce + cipher.doFinal(plain)
     }
@@ -58,7 +62,7 @@ object Crypto {
         if (sealed.size < NONCE_SIZE + TAG_BITS / 8) throw WrongKeyException()
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key.raw(), "AES"), GCMParameterSpec(TAG_BITS, sealed, 0, NONCE_SIZE))
+            cipher.init(Cipher.DECRYPT_MODE, key.spec(), GCMParameterSpec(TAG_BITS, sealed, 0, NONCE_SIZE))
             cipher.updateAAD(context.toByteArray())
             return cipher.doFinal(sealed, NONCE_SIZE, sealed.size - NONCE_SIZE)
         } catch (e: GeneralSecurityException) {

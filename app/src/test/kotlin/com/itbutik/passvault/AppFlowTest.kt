@@ -53,14 +53,23 @@ class AppFlowTest {
         override fun seal(plain: ByteArray, context: String) = Crypto.seal(key, plain, context)
         override fun open(sealed: ByteArray, context: String) = Crypto.open(key, sealed, context)
     }
+    /** The first [ends] scans end that way; every later one succeeds. */
     private class Finger : FingerprintPort {
-        var status = FingerprintStatus.READY; var changed = false; var asked = 0; var autoYes = true
-        val chip = Chip()
+        var status = FingerprintStatus.READY; val titles = mutableListOf<String>(); val ends = ArrayDeque<ScanEnd>()
+        val asked get() = titles.size
+        val chips = mutableMapOf<FingerprintUse, Chip>(); val dead = mutableSetOf<FingerprintUse>()
+        /** What happens when the owner adds a fingerprint to the phone. */
+        fun enroll() { dead += FingerprintUse.entries }
         override fun status() = status
-        override fun turnOn(onReleased: (seal: (ByteArray) -> ByteArray) -> Unit, onFail: (String?) -> Unit) = onReleased { chip.seal(it, "f") }
-        override fun unlock(sealed: ByteArray, onReleased: (open: (ByteArray) -> ByteArray) -> Unit, onChanged: () -> Unit, onFail: (String?) -> Unit) {
-            asked++
-            if (changed) onChanged() else if (autoYes) onReleased { chip.open(it, "f") } else onFail(null)
+        override fun works(use: FingerprintUse, sealed: ByteArray) = use !in dead
+        override fun turnOn(use: FingerprintUse, title: String, onReleased: (seal: (ByteArray) -> ByteArray) -> Unit, onFail: (ScanEnd) -> Unit) {
+            titles += title; ends.removeFirstOrNull()?.let { return onFail(it) }
+            val chip = Chip(); chips[use] = chip; dead -= use; onReleased { chip.seal(it, "f") }
+        }
+        override fun unlock(use: FingerprintUse, title: String, other: String, sealed: ByteArray, onReleased: (open: (ByteArray) -> ByteArray) -> Unit, onChanged: () -> Unit, onFail: (ScanEnd) -> Unit) {
+            if (use in dead) return onChanged()
+            titles += title; ends.removeFirstOrNull()?.let { return onFail(it) }
+            onReleased { chips[use]!!.open(it, "f") }
         }
     }
 
@@ -121,7 +130,7 @@ class AppFlowTest {
         type("Recovery code", CODE); type("Type the code again", CODE); tap("Continue"); shot("04-fingerprint")
         tap("Turn on fingerprint"); assertEquals(Screen.HOME, screen); assertTrue(vault.fingerprintOn); see("Add your first item"); shot("05-home")
         tap("Lock now"); assertEquals(Screen.UNLOCK, screen); assertFalse(vault.isUnlocked)
-        assertEquals("Lock now must not ask for a fingerprint straight away", 0, finger.asked); shot("06-unlock")
+        assertEquals("Lock now must not ask for a fingerprint straight away", listOf("Turn on fingerprint"), finger.titles); shot("06-unlock")
         tap("Use fingerprint"); assertTrue(vault.isUnlocked)
     }
 
@@ -166,14 +175,14 @@ class AppFlowTest {
     }
 
     @Test fun fingerprintIsOfferedOnReturnButNotAfterARestart() {
-        ready(); vault.unlock(PW.toCharArray()); vault.turnOnFingerprint { finger.chip.seal(it, "f") }; vault.lock()
+        ready(); vault.unlock(PW.toCharArray()); vault.turnOnFingerprint { finger.chips.getOrPut(FingerprintUse.APP) { Chip() }.seal(it, "f") }; vault.lock()
         launch(); assertTrue("opens by itself", vault.isUnlocked); assertEquals(1, finger.asked)
         clock.bootCount++; lock(); rule.waitForIdle()
         assertFalse(vault.isUnlocked); assertEquals(1, finger.asked); see("needed after a restart"); shot("16-after-restart")
     }
 
     @Test fun addedFingerprintTurnsItOff() {
-        ready(); vault.unlock(PW.toCharArray()); vault.turnOnFingerprint { finger.chip.seal(it, "f") }; vault.lock(); finger.changed = true
+        ready(); vault.unlock(PW.toCharArray()); vault.turnOnFingerprint { finger.chips.getOrPut(FingerprintUse.APP) { Chip() }.seal(it, "f") }; vault.lock(); finger.enroll()
         launch(); see("Fingerprint was turned off"); shot("17-changed"); assertFalse(vault.fingerprintOn); assertFalse(vault.isUnlocked)
     }
 
@@ -192,7 +201,8 @@ class AppFlowTest {
         tap("More fields"); tap("Debit")
         tap("Add another field"); shot("43-add-field"); tap("Add field"); see("Give the field a name"); type("Field name", "cvv"); tap("Add field"); see("already has a field")
         type("Field name", "Limit ** note"); tap("Number"); tap("Add field"); type("Limit ** note", "5000")
-        tap("Save"); assertEquals(Screen.HOME, screen); see("Item saved"); see("Travel card")
+        tap("Save"); see("Use a stronger lock?"); shot("43b-stronger"); tap("Choose a lock"); assertEquals(Screen.EDIT_ITEM, screen); shot("43c-locks")
+        tap("Save"); tap("Keep Standard"); assertEquals(Screen.HOME, screen); see("Item saved"); see("Travel card")
         tap("Travel card"); assertEquals(Screen.ITEM, screen); see("•••• •••• •••• 1112"); see("Debit"); see("Limit ** note"); hidden("4111111111111112"); see("08/29"); shot("44-details")
         tap("Show CVV"); see("123"); tap("Hide CVV"); hidden("123")
         tap("Copy CVV"); see("CVV copied. Clears in 30 seconds."); tap("Copy Expiry (MM/YY)"); assertEquals(listOf("123" to true, "08/29" to false), copied)
@@ -204,7 +214,7 @@ class AppFlowTest {
             tap(if (store.rows.isEmpty()) "Add first item" else "Add"); tap(t.name); type("Title", "My ${t.id}")
             if (t.fields.any { it.more }) tap("More fields")
             t.fields.forEach { f -> if (f.choices.isNotEmpty()) tap(f.choices[0]) else type(f.name, when (f.kind) { FieldKind.EXPIRY -> "0829"; FieldKind.NUMBER, FieldKind.PIN, FieldKind.CARD -> "123456789012"; else -> "x ${f.name}" }) }
-            tap("Save"); assertEquals(t.name, Screen.HOME, screen)
+            tap("Save"); if (t.fields.any { it.kind == FieldKind.PIN }) tap("Keep Standard"); assertEquals(t.name, Screen.HOME, screen)
             val saved = items.open(items.list().first { it.title == "My ${t.id}" }.id)!!.content
             assertEquals(t.fields.map { it.name }, saved.fields.map { it.name }); assertTrue(saved.fields.all { it.value.isNotBlank() })
         }
@@ -230,6 +240,123 @@ class AppFlowTest {
         see("Item deleted"); hidden("Red box"); assertEquals(5, store.rows.size)
     }
 
+    // ---- locks ----
+
+    private val key = "quiet lantern 5"
+    private fun newNote(title: String, lock: String, backup: String? = null) {
+        tap(if (store.rows.isEmpty()) "Add first item" else "Add"); tap("Secure note"); type("Title", title); type("Note text", "row two of $title"); tap(lock); backup?.let(::tap); tap("Save")
+    }
+    private fun chooseKey(k: String = key) { type("Unique key", k); type("Type the key again", k); tap("I understand"); tap("Save key") }
+    private fun opened(title: String) { assertEquals(Screen.ITEM, screen); see(title); assertNotNull(model.ui.value.open) }
+    private fun lockOf(title: String) = model.ui.value.items!!.first { it.title == title }.lock
+    private fun button(t: String) { rule.onAllNodes(hasText(t) and hasClickAction()).onLast().performClick(); rule.waitForIdle() }
+
+    @Test fun masterPasswordItem() {
+        ready(); openVault(); newNote("Bank locker", "Master password"); see("Confirm your master password"); shot("60a-confirm-master")
+        type("Master password", "wrong password"); tap("Save item"); see("4 tries left"); assertTrue(store.rows.isEmpty())
+        type("Master password", PW); tap("Save item"); see("Item saved"); assertEquals(ItemLock.MASTER, lockOf("Bank locker"))
+        tap("Bank locker"); assertEquals(Screen.HOME, screen); see("asks for it every time"); tap("Open item"); see("Type your master password."); type("Master password", PW); tap("Open item"); opened("Bank locker")
+        back(); assertNull(model.ui.value.open); tap("Bank locker"); see("Master password needed")
+        repeat(5) { type("Master password", "wrong password"); tap("Open item") }; see("Wait 30 seconds"); shot("60b-wait"); assertEquals(0, model.ui.value.items!!.count { it.damaged })
+        rule.onNode(hasText("Open item") and hasClickAction()).assertIsNotEnabled()
+    }
+
+    @Test fun uniqueKeyItem() {
+        ready(); openVault(); newNote("Family locker", "Unique key"); see("The master password and recovery code can’t open it"); shot("61a-new-key")
+        type("Unique key", "short"); tap("Save key"); see("at least 8"); type("Unique key", key); type("Type the key again", "$key!"); tap("Save key"); see("don’t match")
+        type("Type the key again", key); tap("Save key"); see("Tick the box"); tap("I understand")
+        type("Unique key", PW); type("Type the key again", PW); tap("Save key"); see("different from your master password"); assertTrue(store.rows.isEmpty())
+        type("Unique key", key); type("Type the key again", key); tap("Save key"); see("Item saved")
+        tap("Family locker"); shot("61b-open"); type("Unique key", PW); tap("Open item"); see("Wrong unique key. 4 tries left"); assertEquals(0, store.s.masterAttempts.failures)
+        type("Unique key", key); tap("Open item"); opened("Family locker"); shot("61c-item")
+        tap("Edit"); type("Note text", "row three"); tap("Save"); see("Changes saved"); assertEquals("editing doesn't ask again", ItemLock.UNIQUE, model.ui.value.open!!.lock)
+        tap("Change lock"); shot("61d-change"); tap("Change unique key"); type("Unique key", "wrong key 99"); tap("Continue"); see("Wrong unique key"); type("Unique key", key); tap("Continue"); chooseKey("brave copper 8"); see("Unique key changed")
+        back(); tap("Family locker"); repeat(5) { type("Unique key", key); tap("Open item") }; see("Wait 30 seconds"); clock.sinceBootMs += 30_000; tap("Close")
+        tap("Family locker"); type("Unique key", "brave copper 8"); tap("Open item"); opened("Family locker"); tap("Show Note text"); see("row three")
+    }
+
+    @Test fun forgottenKeyItemCanBeDeleted() {
+        ready(); openVault(); newNote("Family locker", "Unique key"); chooseKey(); tap("Family locker"); tap("Forgot the key? Delete this item"); see("will be gone for good"); shot("61e-delete")
+        type("Master password", "wrong password"); tap("Delete item"); see("4 tries left"); assertEquals(1, store.rows.size)
+        type("Master password", PW); tap("Delete item"); see("Item deleted"); assertTrue(store.rows.isEmpty())
+    }
+
+    @Test fun fingerprintItemWithMasterBackup() {
+        ready(); openVault(); newNote("Email", "Fingerprint"); see("It’s the backup"); type("Master password", PW); tap("Continue"); see("Item saved"); assertEquals(listOf("Lock with your fingerprint"), finger.titles)
+        newNote("Second", "Fingerprint"); see("Item saved"); assertEquals("the second needs only a scan", 2, finger.asked); shot("62a-list")
+        tap("Email"); opened("Email"); assertEquals("Open “Email”", finger.titles.last()); see("Backup: master password"); shot("62b-item"); back()
+        finger.ends += ScanEnd(null, useOther = false); tap("Email"); assertEquals(Screen.HOME, screen); assertNull("backing out asks nothing", model.ui.value.sheet)
+        finger.ends += ScanEnd("Too many fingerprint tries."); tap("Email"); see("Too many fingerprint tries. Open “Email” with its backup."); shot("62c-backup"); type("Master password", PW); tap("Open item"); opened("Email"); assertNull(model.ui.value.sheet); back()
+        finger.status = FingerprintStatus.NOT_SET_UP; tap("Email"); see("isn’t available right now"); type("Master password", PW); tap("Open item"); opened("Email")
+    }
+
+    @Test fun fingerprintItemWithUniqueKeyBackup() {
+        ready(); openVault(); newNote("Email", "Fingerprint", "Unique key as backup"); shot("63a-backup-key"); see("you lose this phone"); chooseKey(); see("Item saved"); assertEquals(ItemLock.FINGERPRINT_UNIQUE, lockOf("Email"))
+        tap("Email"); opened("Email"); see("Backup: unique key"); tap("Change lock"); shot("63b-change")
+        tap("Change unique key"); see("Create a backup key"); chooseKey("brave copper 8"); see("Unique key changed"); back()
+        finger.ends += ScanEnd(null); tap("Email"); see("Unique key needed"); type("Unique key", key); tap("Open item"); see("Wrong unique key"); type("Unique key", "brave copper 8"); tap("Open item"); opened("Email")
+    }
+
+    @Test fun cancelledScanSavesNothingAndKeepsTheForm() {
+        ready(); openVault(); finger.ends += ScanEnd(null, false); newNote("Email", "Fingerprint", "Unique key as backup"); chooseKey()
+        assertEquals(Screen.EDIT_ITEM, screen); assertTrue(store.rows.isEmpty()); assertEquals("Email", model.ui.value.draft!!.title.text.toString())
+        finger.ends += ScanEnd("Fingerprint didn’t work."); tap("Save"); chooseKey(); see("Nothing was saved. Try again."); shot("63c-failed")
+        tap("Save"); chooseKey(); see("Item saved")
+    }
+
+    /** L6. */
+    @Test fun newFingerprintOnThePhone() {
+        ready(); openVault(); newNote("One", "Fingerprint"); type("Master password", PW); tap("Continue"); newNote("Two", "Fingerprint")
+        newNote("Three", "Fingerprint", "Unique key as backup"); chooseKey(); newNote("Four", "Fingerprint", "Unique key as backup"); chooseKey()
+        finger.enroll(); tap("One"); see("the fingerprints on this phone changed"); type("Master password", PW); tap("Open item"); see("Turn fingerprint back on?"); shot("64a-back-on"); tap("Turn on fingerprint"); see("Fingerprint turned back on"); opened("One"); back()
+        tap("Two"); opened("Two"); back()
+        for (t in listOf("Three", "Four")) { tap(t); see("the fingerprints on this phone changed"); type("Unique key", key); tap("Open item"); tap("Turn on fingerprint"); see("turned back on"); back(); tap(t); opened(t); back() }
+        tap("One"); opened("One")
+    }
+
+    @Test fun settingsTurnsFingerprintBackOnForItemsToo() {
+        ready(); vault.unlock(PW.toCharArray()); val k = Chip(); finger.chips[FingerprintUse.APP] = k; vault.turnOnFingerprint { k.seal(it, "f") }; vault.lock()
+        finger.ends += ScanEnd(null, false); openVault(); newNote("One", "Fingerprint"); type("Master password", PW); tap("Continue")
+        finger.enroll(); rule.runOnIdle { model.lockNow(::lock) }; tap("Use fingerprint"); see("Fingerprint was turned off"); tap("OK"); type("Master password", PW); tap("Unlock")
+        tap("Settings"); tap("Unlock with fingerprint"); type("Master password", PW); tap("Continue"); assertEquals(listOf("Turn on fingerprint", "Scan again for your items"), finger.titles.takeLast(2)); assertTrue(vault.fingerprintOn)
+        back(); tap("One"); opened("One")
+    }
+
+    @Test fun changingLocks() {
+        samples(); openVault(); tap("Home Wi-Fi"); tap("Change lock"); tap("Save lock"); assertEquals("same lock, nothing asked", Screen.ITEM, screen)
+        tap("Change lock"); button("Master password"); tap("Save lock"); type("Master password", PW); tap("Save item"); see("Lock changed"); opened("Home Wi-Fi"); assertEquals(ItemLock.MASTER, model.ui.value.open!!.lock)
+        tap("Delete item"); see("Type your master password to confirm"); tap("Close"); tap("Change lock"); tap("Standard"); tap("Save lock"); back(); tap("Home Wi-Fi"); opened("Home Wi-Fi")
+        tap("Edit"); tap("Unique key"); tap("Save"); chooseKey(); see("Changes saved"); back(); tap("Home Wi-Fi"); see("Unique key needed")
+    }
+
+    @Test fun lockChoicesWithoutAFingerprint() {
+        finger.status = FingerprintStatus.NOT_SET_UP; ready(); openVault(); tap("Add first item"); tap("Wi-Fi"); see("Not available. No fingerprint is set up"); rule.onNode(hasText("Fingerprint") and hasClickAction()).assertIsNotEnabled()
+        rule.onNode(hasText("Unique key") and hasClickAction()).performScrollTo(); shot("65-no-finger")
+    }
+
+    @Test fun lockedItemsCloseAndClearTheirKeys() {
+        ready(); openVault(); newNote("Bank locker", "Master password"); type("Master password", PW); tap("Save item")
+        fun open(): OpenItem { tap("Bank locker"); type("Master password", PW); tap("Open item"); return model.ui.value.open!! }
+        fun closed(i: OpenItem) = assertThrows(IllegalStateException::class.java) { items.save(i, i.content) }
+        open().let { back(); closed(it) }; open().let { idle(61); assertEquals(Screen.HOME, screen); closed(it) }
+        open().let { tap("Change lock"); rule.runOnIdle { model.onLeave() }; rule.waitForIdle(); assertEquals(Screen.HOME, screen); closed(it) }
+        open().let { i -> tap("Edit"); lock(); rule.waitForIdle(); assertEquals(Screen.UNLOCK, screen); vault.unlock(PW.toCharArray()); closed(i) }
+    }
+
+    @Test fun damagedLockedItem() {
+        ready(); openVault(); newNote("Bank locker", "Master password"); type("Master password", PW); tap("Save item"); val r = store.rows.values.first(); store.rows[r.id] = r.copy(contents = r.contents.clone().also { it[20] = (it[20] + 1).toByte() })
+        tap("Bank locker"); type("Master password", PW); tap("Open item"); see("damaged or was changed"); tap("Delete this item"); type("Master password", PW); tap("Delete item"); assertTrue(store.rows.isEmpty())
+    }
+
+    @Test fun lockScreensInDarkMode() {
+        RuntimeEnvironment.setQualifiers("+night"); ready(); openVault(); newNote("Email", "Fingerprint", "Unique key as backup"); shot("66a-dark-key"); chooseKey(); tap("Email"); shot("66b-dark-item"); tap("Change lock"); shot("66c-dark-change")
+    }
+
+    @Test fun lockScreensWithVeryLargeText() {
+        RuntimeEnvironment.setQualifiers("+w360dp-h740dp"); ready(); openVault(2f); newNote("Email", "Fingerprint", "Unique key as backup"); shot("67a-big-key"); chooseKey(); tap("Email"); shot("67b-big-item"); tap("Change lock"); shot("67c-big-change"); back(); back()
+        finger.ends += ScanEnd(null); tap("Email"); shot("67d-big-ask")
+    }
+
     @Test fun openItemsCloseByThemselves() {
         samples(); openVault(); tap("Home Wi-Fi"); idle(59); assertEquals(Screen.ITEM, screen)
         rule.runOnIdle { model.touched() }; idle(59); assertEquals("a touch restarts the time", Screen.ITEM, screen); idle(2); assertEquals(Screen.HOME, screen); assertNull(model.ui.value.open)
@@ -247,7 +374,7 @@ class AppFlowTest {
     }
 
     @Test fun damagedItemGivesAClearMessage() {
-        samples(); val r = store.rows.values.first(); store.rows[r.id] = ItemRecord(r.id, r.lock, r.createdAt, r.updatedAt, r.summary, r.itemKey, r.contents.clone().also { it[20] = (it[20] + 1).toByte() })
+        samples(); val r = store.rows.values.first(); store.rows[r.id] = r.copy(contents = r.contents.clone().also { it[20] = (it[20] + 1).toByte() })
         openVault(); tap("Home Wi-Fi"); see("damaged or was changed"); assertEquals(Screen.HOME, screen); shot("50-damaged"); tap("Delete this item"); assertEquals(5, store.rows.size); hidden("Home Wi-Fi")
     }
 

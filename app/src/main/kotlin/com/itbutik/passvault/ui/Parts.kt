@@ -3,6 +3,7 @@
 package com.itbutik.passvault.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.lazy.LazyColumn
@@ -287,15 +288,26 @@ fun SwitchLine(glyph: Glyph, title: String, detail: String?, on: Boolean, enable
 }
 
 @Composable
-fun Choice(title: String, on: Boolean, onClick: () -> Unit) {
+fun Choice(title: String, on: Boolean, detail: String? = null, glyph: Glyph? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier.padding(bottom = 9.dp).fillMaxWidth().heightIn(min = 56.dp).glass(RoundedCornerShape(18.dp), p.field, if (on) p.accent else null)
-            .selectable(on, role = Role.RadioButton, onClick = onClick).padding(16.dp, 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .selectable(on, enabled, Role.RadioButton, onClick = onClick).padding(16.dp, 12.dp),
+        Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
     ) {
-        Text(title, Modifier.weight(1f), weight = FontWeight.SemiBold)
+        glyph?.let { Box(Modifier.size(40.dp).background(p.tile, CircleShape), Alignment.Center) { Icon(it, if (enabled) p.accent else p.muted) } }
+        Column(Modifier.weight(1f)) { Text(title, weight = FontWeight.SemiBold, color = if (enabled) p.ink else p.muted); detail?.let { Hint(it) } }
         Box(Modifier.size(22.dp).drawBehind { drawCircle(if (on) p.accent else p.muted, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx())); if (on) drawCircle(p.accent, 6.dp.toPx()) })
+    }
+}
+
+@Composable
+fun CheckLine(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(6.dp)
+    Row(Modifier.padding(bottom = 12.dp).fillMaxWidth().heightIn(min = 52.dp).toggleable(on, role = Role.Checkbox, onValueChange = onChange), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp).clip(shape).background(if (on) p.accent else p.field).border(2.dp, if (on) p.accent else p.muted, shape), Alignment.Center) { if (on) Icon(Glyph.CHECK, p.onAccent, 18.dp, 3f) }
+        Text(text, Modifier.weight(1f), weight = FontWeight.SemiBold)
     }
 }
 

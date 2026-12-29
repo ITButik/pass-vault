@@ -59,6 +59,7 @@ fun AppScreens(ui: Ui, model: AppModel, lock: () -> Unit, tools: TestTools?) = P
                 Screen.CHOOSE_TYPE -> ChooseType(model)
                 Screen.EDIT_ITEM -> ui.draft?.let { ItemForm(it, ui, model) }
                 Screen.ITEM -> ui.open?.let { ItemDetails(it, model) }
+                Screen.CHANGE_LOCK -> ui.open?.let { ChangeLock(it, ui, model) }
                 Screen.SETTINGS -> Settings(ui, model, tools)
                 Screen.CHANGE_MASTER -> ChangeMaster(ui, model)
                 Screen.CHANGE_RECOVERY -> ChangeRecovery(ui, model)
@@ -164,17 +165,17 @@ private fun SetupFingerprint(ui: Ui, m: AppModel) {
     }
 }
 
-private fun noFingerprint(s: FingerprintStatus) =
+internal fun noFingerprint(s: FingerprintStatus) =
     if (s == FingerprintStatus.NOT_SET_UP) "No fingerprint is set up on this phone. Add one in the phone’s settings first." else "This phone’s fingerprint check isn’t strong enough, or isn’t available."
 
 /** Counts down after too many wrong tries. Returns the seconds left. */
 @Composable
-private fun waitSeconds(m: AppModel, ui: Ui): Int {
+internal fun waitSeconds(m: AppModel, ui: Ui): Int {
     var left by remember { mutableIntStateOf(m.waitSeconds()) }
-    LaunchedEffect(ui.finished) { while (true) { left = m.waitSeconds(); if (left == 0) break; delay(500) } }
+    LaunchedEffect(ui.finished, ui.ask) { while (true) { left = m.waitSeconds(); if (left == 0) break; delay(500) } }
     return left
 }
-private fun waitText(s: Int) = "Too many wrong tries. Wait " + (if (s >= 120) "${(s + 59) / 60} minutes" else if (s == 1) "1 second" else "$s seconds") + ", then try again."
+internal fun waitText(s: Int) = "Too many wrong tries. Wait " + (if (s >= 120) "${(s + 59) / 60} minutes" else if (s == 1) "1 second" else "$s seconds") + ", then try again."
 
 @Composable
 private fun Unlock(ui: Ui, m: AppModel) {
@@ -297,6 +298,6 @@ private fun Sheets(sheet: Sheet, ui: Ui, m: AppModel, tools: TestTools?) {
             }
             Btn("Erase this test vault", look = Look.SECOND, onClick = tools::eraseVault)
         }
-        Sheet.UNSAVED, Sheet.ADD_FIELD, Sheet.DELETE_ITEM, Sheet.DAMAGED -> ItemSheets(sheet, ui, m)
+        Sheet.UNSAVED, Sheet.ADD_FIELD, Sheet.DELETE_ITEM, Sheet.DAMAGED, Sheet.STRONGER_LOCK, Sheet.FINGERPRINT_BACK, Sheet.ASK, Sheet.NEW_KEY -> ItemSheets(sheet, ui, m)
     }
 }

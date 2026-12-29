@@ -9,6 +9,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import com.itbutik.passvault.core.DeviceClock
+import com.itbutik.passvault.core.FingerprintUse
 import com.itbutik.passvault.core.HardwareKey
 import com.itbutik.passvault.core.WrongKeyException
 import java.io.File
@@ -69,12 +70,13 @@ class RecoveryHardwareKey : HardwareKey {
     private companion object { const val ALIAS = "recovery" }
 }
 
-/** Needs a new strong-biometric scan for every use, and stops for good when a fingerprint is added (S14). */
-object FingerprintKey {
-    private const val ALIAS = "fingerprint-app"
-    private val CONTEXT = "passvault/1/fingerprint/vault-key".toByteArray()
+/** Each needs a new strong-biometric scan for every use, and stops for good when a fingerprint is added (S14). */
+enum class FingerprintKey(private val alias: String, what: String) {
+    APP("fingerprint-app", "vault-key"), MASTER_BACKUP("fingerprint-items", "item-key"), UNIQUE_BACKUP("fingerprint-unique", "unique-key");
 
-    fun forTurningOn(): Cipher = encryptCipher(Keystore.create(ALIAS) {
+    private val context = "passvault/1/fingerprint/$what".toByteArray()
+
+    fun forTurningOn(): Cipher = encryptCipher(Keystore.create(alias) {
         setUserAuthenticationRequired(true)
         setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
         setInvalidatedByBiometricEnrollment(true)
@@ -82,12 +84,16 @@ object FingerprintKey {
 
     /** Null when the key was cancelled because fingerprints on the phone changed. */
     fun forUnlocking(sealed: ByteArray): Cipher? = try {
-        Keystore.find(ALIAS)?.let { decryptCipher(it, sealed) }
+        Keystore.find(alias)?.let { decryptCipher(it, sealed) }
     } catch (e: KeyPermanentlyInvalidatedException) { null } catch (e: java.security.UnrecoverableKeyException) { null }
 
-    fun seal(c: Cipher, plain: ByteArray): ByteArray { c.updateAAD(CONTEXT); return c.iv + c.doFinal(plain) }
-    fun open(c: Cipher, sealed: ByteArray): ByteArray { c.updateAAD(CONTEXT); return c.doFinal(sealed, NONCE, sealed.size - NONCE) }
-    fun delete() = Keystore.delete(ALIAS)
+    fun seal(c: Cipher, plain: ByteArray): ByteArray { c.updateAAD(context); return c.iv + c.doFinal(plain) }
+    fun open(c: Cipher, sealed: ByteArray): ByteArray { c.updateAAD(context); return c.doFinal(sealed, NONCE, sealed.size - NONCE) }
+
+    companion object {
+        fun of(use: FingerprintUse) = valueOf(use.name)
+        fun deleteAll() = entries.forEach { Keystore.delete(it.alias) }
+    }
 }
 
 /** A simple check for a rooted phone. It can be fooled, so it only warns (S23). */

@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -31,12 +33,14 @@ import androidx.compose.ui.unit.sp
 import com.itbutik.passvault.AppModel
 import com.itbutik.passvault.Draft
 import com.itbutik.passvault.DraftField
+import com.itbutik.passvault.FingerprintStatus
 import com.itbutik.passvault.Screen
 import com.itbutik.passvault.Sheet
 import com.itbutik.passvault.Ui
 import com.itbutik.passvault.core.Checks
 import com.itbutik.passvault.core.Field
 import com.itbutik.passvault.core.FieldKind
+import com.itbutik.passvault.core.ItemLock
 import com.itbutik.passvault.core.ItemTypes
 import com.itbutik.passvault.core.ListedItem
 import com.itbutik.passvault.core.OpenItem
@@ -101,14 +105,17 @@ private fun ItemRow(item: ListedItem, first: Boolean, last: Boolean, onClick: ()
     Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(top, top, end, end), edge = LocalPalette.current.edge.copy(alpha = 0f)).clickable(role = Role.Button, onClick = onClick)) {
         val icon = when { item.damaged -> Glyph.WARN; item.hidden -> Glyph.HIDE; else -> Glyph.ofType(item.icon) }
         val detail = when { item.damaged -> "Can’t be opened"; item.hidden -> "Hidden title"; else -> item.typeName }
-        Line(icon, item.title, detail) { if (!item.damaged) LockBadge() }
+        Line(icon, item.title, detail) { if (!item.damaged) LockBadge(item.lock) }
         if (!last) Box(Modifier.align(Alignment.BottomCenter)) { Divider() }
     }
 }
 
-/** Phase 3 adds the other locks. */
 @Composable
-private fun LockBadge() = Box(Modifier.size(34.dp).background(LocalPalette.current.tile, CircleShape).semantics { contentDescription = "Lock: Standard" }, Alignment.Center) { Icon(Glyph.OPEN, LocalPalette.current.muted, 20.dp) }
+private fun LockBadge(lock: ItemLock?) {
+    if (lock == null) return
+    val p = LocalPalette.current
+    Box(Modifier.size(34.dp).background(p.tile, CircleShape).semantics { contentDescription = "Lock: ${lock.title}" }, Alignment.Center) { Icon(lock.glyph, if (lock == ItemLock.STANDARD) p.muted else p.accent, 20.dp) }
+}
 
 // ---- adding and editing ----
 
@@ -132,10 +139,10 @@ internal fun ChooseType(m: AppModel) = Page("What are you adding?", { m.back() }
 @Composable
 internal fun ItemForm(d: Draft, ui: Ui, m: AppModel) {
     // Typing counts as a touch, so a long form doesn't close while it is being filled in (L3).
-    LaunchedEffect(d) { snapshotFlow { Triple(d.content(), d.hidden, d.nickname.typed) }.collect { m.typing() } }
-    Page((if (d.id == null) "New · " else "Edit · ") + d.type.name, { m.back() }, footer = {
+    LaunchedEffect(d) { snapshotFlow { listOf(d.content(), d.hidden, d.nickname.typed, d.lock) }.collect { m.typing() } }
+    Page((if (d.item == null) "New · " else "Edit · ") + d.type.name, { m.back() }, footer = {
         if (ui.sheet == null) ui.error?.let { ErrorText(it) }
-        Btn(if (ui.busy) "Saving…" else "Save", enabled = !ui.busy, onClick = m::saveItem)
+        Btn(if (ui.busy) "Saving…" else "Save", enabled = !ui.busy, onClick = { m.saveItem() })
     }) {
         PlainField("Title", d.title, "Such as ${d.type.example}", capitals = KeyboardCapitalization.Sentences, note = "required")
         d.fields.filter { !it.extra && !it.spec.more }.forEach { FormField(it) }
@@ -148,8 +155,12 @@ internal fun ItemForm(d: Draft, ui: Ui, m: AppModel) {
         d.fields.filter { it.extra }.forEach { f -> key(f) { FormField(f) { d.fields.remove(f); f.text.clearText() } } }
         Btn("Add another field", Modifier.padding(bottom = 18.dp), Look.SECOND, Glyph.PLUS) { m.show(Sheet.ADD_FIELD) }
         PlainField("Notes", d.notes, capitals = KeyboardCapitalization.Sentences, lines = 3)
-        Heading("How should this item open?", Modifier.padding(top = 4.dp, bottom = 10.dp))
-        Note("**Standard:** opens with one tap once the app is unlocked. Fingerprint, master password and unique key locks come in a later build.", Glyph.OPEN)
+        val locks = remember { BringIntoViewRequester() }
+        LaunchedEffect(d.showLocks) { if (d.showLocks > 0) locks.bringIntoView() }
+        Column(Modifier.bringIntoViewRequester(locks)) {
+            Heading("How should this item open?", Modifier.padding(top = 4.dp, bottom = 10.dp))
+            LockChoices(d.lock, ui.fingerprint) { d.lock = it }
+        }
         Card { SwitchLine(Glyph.HIDE, "Hide title", "The list shows “Hidden item” or a nickname.", d.hidden) { d.hidden = it } }
         if (d.hidden) PlainField("Nickname", d.nickname, "Something only you understand", capitals = KeyboardCapitalization.Sentences, note = "optional")
     }
@@ -199,11 +210,13 @@ private val DAY_MONTH_YEAR = Slashes(2, 2, 4)
 internal fun ItemDetails(item: OpenItem, m: AppModel) {
     val c = item.content
     Page(c.title, { m.back() }, actions = { IconBtn(Glyph.EDIT, "Edit", round = true, onClick = m::editItem) }) {
-        Card { Line(Glyph.OPEN, "Standard", c.typeName + if (item.hidden) " · Title is hidden in the list" else "") }
+        val backup = if (item.lock.fingerprint) " · Backup: " + (if (item.lock.uniqueKey) "unique key" else "master password") else ""
+        Card { Line(item.lock.glyph, item.lock.title, c.typeName + backup + if (item.hidden) " · Title is hidden in the list" else "") }
         val fields = c.fields.filter { it.value.isNotBlank() } + if (c.notes.isBlank()) emptyList() else listOf(Field("Notes", FieldKind.LONG, c.notes))
         if (fields.isNotEmpty()) Card { fields.forEachIndexed { i, f -> if (i > 0) Divider(); FieldLine(f) { m.copy(f) } } }
         Hint("Closes by itself after 60 seconds without a touch.", Modifier.padding(bottom = 10.dp))
-        Btn("Delete item", look = Look.LINK, icon = Glyph.BIN) { m.show(Sheet.DELETE_ITEM) }
+        Btn("Change lock", look = Look.SECOND, icon = Glyph.KEY, onClick = m::changeLock)
+        Btn("Delete item", Modifier.padding(top = 6.dp), Look.LINK, Glyph.BIN, onClick = m::askToDelete)
     }
 }
 
@@ -230,6 +243,38 @@ private fun masked(f: Field): String {
     return if (f.kind == FieldKind.CARD && digits.length >= 12) "•••• •••• •••• " + digits.takeLast(4) else "••••••••••"
 }
 
+private val ItemLock.title get() = when (this) { ItemLock.STANDARD -> "Standard"; ItemLock.FINGERPRINT, ItemLock.FINGERPRINT_UNIQUE -> "Fingerprint"; ItemLock.MASTER -> "Master password"; ItemLock.UNIQUE -> "Unique key" }
+private val ItemLock.glyph get() = when (this) { ItemLock.STANDARD -> Glyph.OPEN; ItemLock.FINGERPRINT, ItemLock.FINGERPRINT_UNIQUE -> Glyph.FINGER; ItemLock.MASTER -> Glyph.PASSWORD; ItemLock.UNIQUE -> Glyph.KEY }
+
+/** L2 and L5. The backup choice appears only under Fingerprint, with the master password chosen first. */
+@Composable
+private fun ColumnScope.LockChoices(lock: ItemLock, status: FingerprintStatus, pick: (ItemLock) -> Unit) {
+    val ready = status == FingerprintStatus.READY
+    val choice = @Composable { l: ItemLock, on: Boolean, detail: String, enabled: Boolean -> Choice(l.title, on, detail, l.glyph, enabled) { if (!on) pick(l) } }
+    choice(ItemLock.STANDARD, lock == ItemLock.STANDARD, "Opens with one tap once the app is unlocked.", true)
+    choice(ItemLock.FINGERPRINT, lock.fingerprint, if (ready) "Scan your finger every time you open it." else "Not available. " + noFingerprint(status), ready)
+    if (lock.fingerprint && ready) Column(Modifier.padding(start = 22.dp, top = 2.dp, bottom = 5.dp)) {
+        Text("If the fingerprint doesn’t work, open with:", Modifier.padding(bottom = 6.dp), 15.sp, FontWeight.SemiBold)
+        Choice("Master password as backup", !lock.uniqueKey, "Recommended. You can reset it with your recovery code.") { pick(ItemLock.FINGERPRINT) }
+        Choice("Unique key as backup", lock.uniqueKey, "A separate key for this item only.") { pick(ItemLock.FINGERPRINT_UNIQUE) }
+    }
+    choice(ItemLock.MASTER, lock == ItemLock.MASTER, "Type your master password every time you open it.", true)
+    choice(ItemLock.UNIQUE, lock == ItemLock.UNIQUE, "Type a key made just for this item. If you forget it, the item is lost.", true)
+}
+
+@Composable
+internal fun ChangeLock(item: OpenItem, ui: Ui, m: AppModel) = Page("Change lock", { m.back() }, footer = {
+    if (ui.sheet == null) ui.error?.let { ErrorText(it) }
+    Btn(if (ui.busy) "Saving…" else "Save lock", enabled = !ui.busy, onClick = m::saveLock)
+}) {
+    Text("Choose how “${item.content.title}” should open.", Modifier.padding(bottom = 14.dp))
+    LockChoices(ui.lockChoice, ui.fingerprint, m::chooseLock)
+    if (item.lock.uniqueKey && ui.lockChoice == item.lock) {
+        Note("You can keep this lock and choose a different key.")
+        Btn("Change unique key", look = Look.SECOND, icon = Glyph.KEY, enabled = !ui.busy, onClick = m::changeUniqueKey)
+    }
+}
+
 // ---- panels ----
 
 @Composable
@@ -238,7 +283,7 @@ internal fun ItemSheets(sheet: Sheet, ui: Ui, m: AppModel) {
     when (sheet) {
         Sheet.UNSAVED -> SheetPanel("Save your changes?", close) {
             Text("You haven’t saved this item yet.", Modifier.padding(bottom = 16.dp))
-            Btn("Save", onClick = m::saveItem)
+            Btn("Save") { m.saveItem() }
             Btn("Discard changes", Modifier.padding(top = 10.dp), Look.SECOND, onClick = m::leaveForm)
         }
         Sheet.ADD_FIELD -> SheetPanel("Add a field", close) {
@@ -256,11 +301,40 @@ internal fun ItemSheets(sheet: Sheet, ui: Ui, m: AppModel) {
             Btn("Delete item", look = Look.DANGER, enabled = !ui.busy, onClick = m::deleteItem)
             Btn("Cancel", Modifier.padding(top = 10.dp), Look.SECOND, onClick = close)
         }
+        Sheet.STRONGER_LOCK -> SheetPanel("Use a stronger lock?", close) {
+            Text("This item holds a PIN or CVV, but anyone using your unlocked app could open it.", Modifier.padding(bottom = 16.dp))
+            Btn("Choose a lock", onClick = m::pickLock)
+            Btn("Keep Standard", Modifier.padding(top = 10.dp), Look.SECOND) { m.saveItem(keepStandard = true) }
+        }
+        Sheet.FINGERPRINT_BACK -> SheetPanel("Turn fingerprint back on?", close) {
+            Text(if (ui.open?.lock?.uniqueKey == true) "This item can open with your fingerprint again. Items with other unique keys are turned back on one at a time." else "All items that use your master password as backup can open with your fingerprint again.", Modifier.padding(bottom = 16.dp))
+            Btn("Turn on fingerprint", icon = Glyph.FINGER, onClick = m::turnFingerprintBackOn)
+            Btn("Not now", Modifier.padding(top = 10.dp), Look.SECOND, onClick = close)
+        }
+        Sheet.ASK -> ui.ask?.let { a -> key(a) { SheetPanel(a.title, close) {
+            val typed = rememberSecret(); val wait = waitSeconds(m, ui)
+            val next = { if (wait == 0 && !ui.busy) a.onTyped(typed.typed) }
+            Text(a.text, Modifier.padding(bottom = 14.dp))
+            SecretField(a.label, typed, onDone = next)
+            ErrorText(if (wait > 0) waitText(wait) else ui.error)
+            Btn(if (ui.busy) "Checking…" else a.button, look = if (a.danger) Look.DANGER else Look.MAIN, enabled = !ui.busy && wait == 0, onClick = next)
+            a.onForgot?.let { Btn("Forgot the key? Delete this item", Modifier.padding(top = 10.dp), Look.LINK, enabled = !ui.busy, onClick = it) }
+        } } }
+        Sheet.NEW_KEY -> ui.askNewKey?.let { n -> SheetPanel(if (n.backup) "Create a backup key" else "Create a unique key", close) {
+            val first = rememberSecret(); val second = rememberSecret(); var understood by remember { mutableStateOf(false) }
+            val next = { if (!ui.busy) m.chooseUniqueKey(first.typed, second.typed, understood) }
+            SecretField("Unique key", first, "At least 8 characters. Four unrelated words work well.", last = false)
+            SecretField("Type the key again", second, onDone = next)
+            Note(if (n.backup) "If you forget this key and your fingerprint stops working, or you lose this phone, this item is lost. The master password and recovery code can’t open it." else "If you forget this key, this item is lost. The master password and recovery code can’t open it.", Glyph.WARN, LocalPalette.current.warn)
+            CheckLine("I understand", understood) { understood = it }
+            ErrorText(ui.error)
+            Btn(if (ui.busy) "Saving…" else "Save key", enabled = !ui.busy, onClick = next)
+        } }
         Sheet.DAMAGED -> SheetPanel("This item can’t be opened", close) {
             Text("Its saved data is damaged or was changed. Your other items aren’t affected.", Modifier.padding(bottom = 16.dp))
             ErrorText(ui.error)
             Btn("OK", onClick = close)
-            Btn("Delete this item", Modifier.padding(top = 10.dp), Look.LINK, Glyph.BIN, !ui.busy, m::deleteItem)
+            Btn("Delete this item", Modifier.padding(top = 10.dp), Look.LINK, Glyph.BIN, !ui.busy, m::deleteDamaged)
         }
         else -> {}
     }

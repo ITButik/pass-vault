@@ -44,7 +44,7 @@ class PassVaultApp : Application() {
     /** Test builds only: start again from first launch. */
     fun eraseForTesting() {
         check(BuildConfig.TEST_TOOLS)
-        vault.lock(); store.eraseAll(); hardware.delete(); FingerprintKey.delete()
+        vault.lock(); store.eraseAll(); hardware.delete(); FingerprintKey.deleteAll()
     }
 
     override fun onCreate() {

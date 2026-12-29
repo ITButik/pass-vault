@@ -3,6 +3,7 @@ package com.itbutik.passvault
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +11,7 @@ import com.itbutik.passvault.core.Field
 import com.itbutik.passvault.core.FieldKind
 import com.itbutik.passvault.core.FieldSpec
 import com.itbutik.passvault.core.ItemContent
+import com.itbutik.passvault.core.ItemLock
 import com.itbutik.passvault.core.ItemType
 import com.itbutik.passvault.core.ItemTypes
 import com.itbutik.passvault.core.Items
@@ -18,19 +20,24 @@ import com.itbutik.passvault.core.OpenItem
 class DraftField(val spec: FieldSpec, value: String, val extra: Boolean) { val text = TextFieldState(value) }
 
 /** The form being filled in. Lives in memory only, and is cleared when it closes or the vault locks. */
-class Draft private constructor(val id: String?, val type: ItemType, saved: OpenItem?) {
-    constructor(type: ItemType) : this(null, type, null)
+class Draft(val type: ItemType, val item: OpenItem? = null) {
     /** Uses the type as it was saved with the item when that type no longer exists (T8). */
-    constructor(item: OpenItem) : this(item.id, ItemTypes.find(item.content.typeId) ?: item.content.run { ItemType(typeId, typeName, icon, emptyList()) }, item)
+    constructor(item: OpenItem) : this(ItemTypes.find(item.content.typeId) ?: item.content.run { ItemType(typeId, typeName, icon, emptyList()) }, item)
 
-    val title = TextFieldState(saved?.content?.title.orEmpty())
-    val notes = TextFieldState(saved?.content?.notes.orEmpty())
-    val nickname = TextFieldState(saved?.nickname.orEmpty())
-    var hidden by mutableStateOf(saved?.hidden ?: false)
+    val title = TextFieldState(item?.content?.title.orEmpty())
+    val notes = TextFieldState(item?.content?.notes.orEmpty())
+    val nickname = TextFieldState(item?.nickname.orEmpty())
+    var hidden by mutableStateOf(item?.hidden ?: false)
     val fields = mutableStateListOf<DraftField>()
+    var lock by mutableStateOf(item?.lock ?: ItemLock.STANDARD)
+    /** Goes up each time the page should scroll to the lock choices. */
+    var showLocks by mutableIntStateOf(0)
+    /** T3: a PIN or CVV behind the Standard lock. Not repeated once the user has kept it that way. */
+    val shouldSuggestLock get() = lock == ItemLock.STANDARD && !keptStandard && fields.any { it.spec.kind == FieldKind.PIN && it.text.text.isNotBlank() }
+    private val keptStandard = item != null && item.lock == ItemLock.STANDARD && item.content.fields.any { it.kind == FieldKind.PIN && it.value.isNotBlank() }
 
     init {
-        val old = saved?.content?.fields.orEmpty()
+        val old = item?.content?.fields.orEmpty()
         val names = type.fields.map { it.name }
         type.fields.forEach { spec -> fields += DraftField(spec, old.firstOrNull { !it.extra && it.name == spec.name }?.value.orEmpty(), false) }
         old.filter { it.extra || it.name !in names }.forEach { fields += DraftField(FieldSpec(it.name, it.kind), it.value, true) }
@@ -63,7 +70,7 @@ class Draft private constructor(val id: String?, val type: ItemType, saved: Open
 
     fun clear() = (fields.map { it.text } + title + notes + nickname).forEach { it.clearText() }
 
-    private fun snapshot() = Triple(content(), hidden, nickname.typed)
+    private fun snapshot() = listOf(content(), hidden, nickname.typed, lock)
 }
 
 val TextFieldState.typed get() = text.toString()
