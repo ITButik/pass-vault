@@ -144,11 +144,15 @@ def tap_any(*names):
         time.sleep(1)
     fail(f"Couldn't tap any of: {names}")
 def find_in_picker(start_of_name):
-    for _ in range(8):
+    """The picker's list can move while it loads, so a tap can miss. Every try is logged."""
+    for i in range(6):
         for n in nodes():
-            if (n.get("text") or "").startswith(start_of_name) and press(n): return
+            if (n.get("text") or "").startswith(start_of_name) and press(n):
+                time.sleep(3)
+                if not any(t.startswith(start_of_name) for t in texts(nodes())): print(f"  file chosen after {i + 1} tries", flush=True); return
+                break
         time.sleep(1)
-    fail(f"The file picker doesn't show: {start_of_name}")
+    fail(f"The file picker doesn't open: {start_of_name}")
 tap("Settings"); tap("Make a backup"); fill("Backup password", OWN)
 def box_top(label):
     for n in nodes():
