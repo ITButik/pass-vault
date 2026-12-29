@@ -58,13 +58,15 @@ def see(text, seconds=25):
     fail(f"Expected to see: {text}")
 
 def tap(text, field=False):
-    for _ in range(6):
+    for i in range(8):
         ns = nodes()
         if close_root_warning(ns): continue
         for n in ns:
             # A box carries its label as a description; a page title with the same words is plain text.
             if text in ((n.get("content-desc"),) if field else (n.get("text"), n.get("content-desc"))) and press(n): return
-        adb("shell", "input", "swipe", "500", "1300", "500", "900", "300"); time.sleep(.5)
+        # With the keyboard open, only the upper part of the screen scrolls.
+        top = i % 2 * 400
+        adb("shell", "input", "swipe", "500", str(1300 - top), "500", str(900 - top), "300"); time.sleep(.5)
     fail(f"Couldn't tap: {text}")
 
 def hide_keyboard():
