@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Pass Vault prototype</title>
-<meta name="claude:search" content="Clickable prototype of Pass Vault, an offline Android password manager. Tap through setup, unlock, the item list, adding items, four kinds of item lock, backup, restore and settings, or jump to any screen from the Screens list. Frosted-glass panels over soft shapes, in ten colours with light and dark versions. Sample data only; nothing is saved or protected.">
+<meta name="claude:search" content="Clickable prototype of Pass Vault, an offline Android password manager. Tap through setup, unlock, the item list, adding items, four kinds of item lock, backup, restore and settings, or jump to any screen from the Screens list. Frosted-glass panels over soft shapes, in the Dusk colours, light and dark, with four header styles to compare. Sample data only; nothing is saved or protected.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 /* Review prototype only: no real storage, passwords or encryption. */
@@ -27,7 +27,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 #idx input{width:22px;height:22px;accent-color:#8fd3d1}
 #idx .n{font-weight:400;color:#c3d6d8}#idx p{margin:8px 0;color:#c3d6d8}
 
-.app,.mini{--t:1;--a:.46;--ink:light-dark(var(--li),#f1f3f7);--mut:color-mix(in srgb,var(--ink) 88%,light-dark(#fff,var(--d)));--go:light-dark(var(--p),var(--dg));--btn:light-dark(var(--p),var(--dg));--on:light-dark(#fff,var(--d));
+.app,.mini{--t:1;--a:.7;--ink:light-dark(var(--li),#f1f3f7);--mut:color-mix(in srgb,var(--ink) 88%,light-dark(#fff,var(--d)));--go:light-dark(var(--p),var(--dg));--btn:light-dark(var(--p),var(--dg));--on:light-dark(#fff,var(--d));
 --card:light-dark(rgba(255,255,255,var(--a)),rgba(255,255,255,calc(var(--a)*.22)));--fld:light-dark(rgba(255,255,255,calc(var(--a) + .2)),rgba(255,255,255,calc(var(--a)*.28)));--edge:light-dark(rgba(255,255,255,.9),rgba(255,255,255,.24));--line:light-dark(color-mix(in srgb,var(--li) 13%,transparent),rgba(255,255,255,.14));
 --soft:light-dark(rgba(255,255,255,.62),rgba(255,255,255,.13));--pop:light-dark(rgba(255,255,255,.86),color-mix(in srgb,var(--d) 84%,rgba(255,255,255,.5)));--opt:light-dark(#fff,var(--d));
 --bad:light-dark(#a51d16,#ffaca3);--badbg:light-dark(rgba(255,226,222,.8),rgba(140,40,40,.45));--warn:light-dark(rgba(255,243,214,.8),rgba(130,95,25,.42));color:var(--ink);
@@ -56,6 +56,20 @@ header h1{flex:1;font-size:calc(22px*var(--t));line-height:1.15;margin:0 0 0 4px
 .app.big header h1{font-size:32px}
 .ib{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;flex:none;color:var(--go)}
 header .ib{background:var(--soft);color:var(--ink)}
+header .act{display:flex;gap:4px}header .act:empty{display:none}
+/* header styles: none of these four sits in a floating rounded box */
+#view{background:inherit}.fade{display:none;position:absolute;inset:0;z-index:1;pointer-events:none;background:inherit;-webkit-mask:linear-gradient(#000 calc(var(--hh) - 10px),transparent calc(var(--hh) + 14px));mask:linear-gradient(#000 calc(var(--hh) - 10px),transparent calc(var(--hh) + 14px))}
+.h-open .fade,.h-large .fade,.h-centre .fade{display:block}
+.h-open header,.h-large header,.h-centre header{top:0;left:0;right:0;border:0;border-radius:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding:14px 8px 8px 16px}
+.h-open header h1{margin:0;font-size:calc(27px*var(--t))}.h-open header .ib,.h-large header .ib{background:none}.h-open header>.ib,.h-large header>.ib{margin-left:-12px}
+.h-edge header{top:0;left:0;right:0;border-radius:0;border-width:0 0 1px;border-color:var(--line);box-shadow:none;padding:12px 8px 8px 16px;min-height:68px}.h-edge header h1{margin:0}.h-edge header .ib{background:none}.h-edge header>.ib{margin-left:-12px}
+.h-large header{flex-wrap:wrap;gap:0 8px;padding-top:8px}.h-large header .act{margin-left:auto}.h-large header h1{order:3;flex:1 0 100%;margin:4px 0 6px;font-size:calc(34px*var(--t));letter-spacing:-.02em}
+.h-large.sc header{padding-top:14px;flex-wrap:nowrap}.h-large.sc header h1{order:0;flex:1;margin:0;font-size:calc(20px*var(--t));letter-spacing:0}
+.h-centre header{display:grid;grid-template-columns:minmax(48px,1fr) minmax(0,auto) minmax(48px,1fr);padding:12px 12px 8px}.h-centre header h1{grid-column:2;grid-row:1;margin:0;text-align:center;font-size:calc(20px*var(--t))}.h-centre header .act{grid-column:3;justify-self:end}.h-centre header>.ib{grid-column:1}
+.h-centre header .ib{border-radius:50%;background:var(--card);border:1px solid var(--edge)}
+.app.big.h-open header h1,.app.big.h-large header h1{font-size:36px}.app.big.h-large.sc header h1,.app.big.h-centre header h1{font-size:28px}
+.app.big.h-centre header{grid-template-columns:auto minmax(0,1fr) auto}.app.big.h-centre header h1{text-align:left}
+.hs{display:grid;gap:8px}.hs button{background:#1f3b42;border-radius:14px;padding:12px 14px;text-align:left;min-height:56px}.hs b{display:block;font-size:16px}.hs button[aria-pressed=true]{background:#8fd3d1;color:#0a2126}.hs button[aria-pressed=true] .n{color:#0a2126}
 main{position:absolute;inset:0;overflow-y:auto;padding:92px 16px 28px}
 main>*:first-child,.pop>*:first-child{margin-top:0}
 footer{bottom:0;left:0;right:0;border-radius:26px 26px 0 0;border-width:1px 0 0;padding:12px 16px 16px}
@@ -116,7 +130,7 @@ p{margin:0 0 14px}.mut{color:var(--mut)}.sm{font-size:calc(14px*var(--t))}
 </style></head><body>
 <div id="bar"><span>Prototype · sample data</span><button id="col"></button><button id="menu" aria-expanded="false">Screens</button></div>
 <nav id="idx" aria-label="All screens"></nav>
-<div id="wrap"><div class="app c-frost" id="app"><div id="view" style="display:contents"></div><div id="pop"></div><div id="toast" role="status"></div></div></div>
+<div id="wrap"><div class="app c-frost h-open" id="app"><div id="view" style="display:contents"></div><div id="pop"></div><div id="toast" role="status"></div></div></div>
 <script>
 {
 const $=(s,r=document)=>r.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -216,8 +230,9 @@ function locks(d){return Object.entries(L).map(([k,l])=>{const no=k==='fp'&&S.no
 /* ---- rendering ---- */
 let timer,tt;
 function draw(keep){const y=keep&&$('main')?.scrollTop,v=V[S.scr]();clearInterval(timer);
-$('#view').innerHTML=`<header>${v.b?`<button class="ib" data-do="back" aria-label="Back">${I('back')}</button>`:''}<h1>${esc(v.t)}</h1>${v.act||''}</header><main>${v.h}</main>${v.f?`<footer>${v.f}</footer>`:''}${v.fab?`<button class="b fab" data-do="go:choose-type">${I('plus')}Add</button>`:''}`;
-$('#app').classList.toggle('hasfab',!!v.fab);{const m=$('main'),h=$('header').offsetHeight,f=$('footer')?.offsetHeight||(v.fab?80:0);m.style.paddingTop=h+28+'px';m.style.paddingBottom=f+30+'px';m.style.scrollPadding=h+20+'px 0 '+(f+20)+'px'}if(y)$('main').scrollTop=y;index()}
+$('#view').innerHTML=`<header>${v.b?`<button class="ib" data-do="back" aria-label="Back">${I('back')}</button>`:''}<h1>${esc(v.t)}</h1><span class="act">${v.act||''}</span></header><div class="fade"></div><main>${v.h}</main>${v.f?`<footer>${v.f}</footer>`:''}${v.fab?`<button class="b fab" data-do="go:choose-type">${I('plus')}Add</button>`:''}`;
+$('#app').classList.toggle('hasfab',!!v.fab);$('#app').classList.remove('sc');{const m=$('main'),h=$('header').offsetHeight,f=$('footer')?.offsetHeight||(v.fab?80:0);m.style.paddingTop=h+28+'px';m.style.paddingBottom=f+30+'px';m.style.scrollPadding=h+20+'px 0 '+(f+20)+'px'}if(y)$('main').scrollTop=y;$('main').onscroll=fold;fold();index()}
+function fold(){const a=$('#app');a.classList.toggle('sc',$('main').scrollTop>24);a.style.setProperty('--hh',$('header').offsetHeight+'px')}
 function go(s){shut();S.scr=s;if(s!=='item')S.shown={};draw();if(location.hash!=='#'+s)location.hash=s}
 let onX;
 function shut(){clearInterval(timer);$('#pop').innerHTML='';onX=null}
@@ -301,17 +316,18 @@ const G=[
 ['Item locks',[['Fingerprint','lk1:1'],['Master password','lk1:2'],['Unique key','lk1:7'],['Hidden item','lk1:8'],['Choose a unique key','ukdemo']]],
 ['Settings and data',[['Settings','go:app-settings'],['Change password','go:change-password'],['Change recovery code','go:change-code'],['Your own types','go:types'],['Edit a type','type:car'],['Backup','go:backup'],['Restore','go:restore'],['Delete everything','go:delete-everything']]]];
 Object.assign(A,{empty(){S.items=[];go('list')},see(n){S.cur=+n;go('item')},see2(){S.cur=7;S.d=null;go('change-lock')},lk1(n){go('list');openItem(n)},ukdemo(){A.new('note');setkey(0,shut)}});
-let dark=null,pal='frost';
-const C={frost:'Frost',sky:'Sky',glacier:'Glacier',iris:'Iris',dusk:'Dusk',sage:'Sage',mint:'Mint',olive:'Olive',fern:'Fern',meadow:'Meadow'};let glass=46;
-const paint=k=>{$('#app').classList.replace('c-'+pal,'c-'+k);pal=k;$('#col').textContent='Colour: '+C[k];index()};
-A.pal=paint;
-function index(){const c=S.scr;const m=(dark??isDark())?'dk':'lt';$('#idx').innerHTML=`<h2>Colour</h2><div class="pal">${Object.entries(C).map(([k,n])=>`<button data-ix="pal:${k}" aria-pressed="${k===pal}"><span class="mini c-${k} ${m}"><span><i></i><i></i><i></i></span></span>${n}</button>`).join('')}</div><label for="gl">See-through</label><input type="range" id="gl" min="24" max="76" value="${100-glass}" style="width:100%;height:44px"><p>Slide right for clearer glass, left for more solid.</p>`+G.map(([h,l])=>`<h2>${h}</h2><div class="l">${l.map(([n,a])=>`<button data-ix="${a}" aria-current="${a==='go:'+c}">${n}</button>`).join('')}</div>`).join('')+`<h2>Try different conditions</h2>${[['dk','Dark mode',dark??isDark()],['big','Very large text (200%)',$('#app').classList.contains('big')],['nofp','Phone has no fingerprint set up',S.nofp]].map(([k,t,v])=>`<label for="t-${k}"><input type="checkbox" id="t-${k}" data-t="${k}" ${v?'checked':''}>${t}</label>`).join('')}<div class="l"><button data-ix="reset">Bring back sample items</button></div><p>Nothing you type is saved or protected. Don’t use real passwords.</p>`}
+let dark=null,pal='frost',top='open';const H={open:['Open','No box. A larger title sits straight on the background, with plain icons.'],large:['Large title','A big title under the icons. It shrinks to one line as you scroll.'],centre:['Centred','Title in the middle. Only the real buttons are round glass.'],edge:['Full-width bar','Frosted glass from edge to edge, with a thin line below.'],now:['As now','The floating box in the app today.']};
+const head=k=>{$('#app').classList.replace('h-'+top,'h-'+k);top=k;$('#col').textContent='Header: '+H[k][0];draw(1)};
+const C={frost:'Frost',sky:'Sky',glacier:'Glacier',iris:'Iris',dusk:'Dusk',sage:'Sage',mint:'Mint',olive:'Olive',fern:'Fern',meadow:'Meadow'};
+const paint=k=>{$('#app').classList.replace('c-'+pal,'c-'+k);pal=k;index()};
+A.top=head;
+function index(){const c=S.scr;$('#idx').innerHTML=`<h2>Header style</h2><div class="hs">${Object.entries(H).map(([k,[n,d]])=>`<button data-ix="top:${k}" aria-pressed="${k===top}"><b>${n}</b><span class="n">${d}</span></button>`).join('')}</div>`+G.map(([h,l])=>`<h2>${h}</h2><div class="l">${l.map(([n,a])=>`<button data-ix="${a}" aria-current="${a==='go:'+c}">${n}</button>`).join('')}</div>`).join('')+`<h2>Try different conditions</h2>${[['dk','Dark mode',dark??isDark()],['big','Very large text (200%)',$('#app').classList.contains('big')],['nofp','Phone has no fingerprint set up',S.nofp]].map(([k,t,v])=>`<label for="t-${k}"><input type="checkbox" id="t-${k}" data-t="${k}" ${v?'checked':''}>${t}</label>`).join('')}<div class="l"><button data-ix="reset">Bring back sample items</button></div><p>Nothing you type is saved or protected. Don’t use real passwords.</p>`}
 A.reset=()=>{S.items=seed();S.kept=null;S.d=null;go('list')};
 const isDark=()=>getComputedStyle(document.documentElement).colorScheme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme:dark)').matches);
 const menu=o=>{$('#idx').scrollTop=0;$('#idx').classList.toggle('on',o);$('#menu').textContent=o?'Close':'Screens';$('#menu').setAttribute('aria-expanded',o)};
 
 document.addEventListener('click',e=>{
-if(e.target.id==='col'){const k=Object.keys(C);return paint(k[(k.indexOf(pal)+1)%k.length])}
+if(e.target.id==='col'){const k=Object.keys(H);return head(k[(k.indexOf(top)+1)%k.length])}
 if(e.target.id==='menu')return menu(!$('#idx').classList.contains('on'));
 if(e.target.dataset.out)return A.shut();
 const x=e.target.closest('[data-ix]'),b=e.target.closest('[data-do]');
@@ -320,13 +336,12 @@ if(!x&&!b)return;const s=(x?x.dataset.ix:b.dataset.do),i=s.indexOf(':'),k=i<0?s:
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#pop').innerHTML)A.shut();if(e.key==='Enter'&&e.target.matches('#pop input,#u1'))$('.b',e.target.closest('.pop,main'))?.click()});
 document.addEventListener('input',e=>{const t=e.target,d=t.dataset;
 if(t.id==='q'){S.q=t.value;const p=t.selectionStart;draw();$('#q').focus();$('#q').setSelectionRange(p,p)}
-if(t.id==='gl'){glass=100-t.value;$('#app').style.setProperty('--a',glass/100)}
 if(d.v)S.d.v[d.v]=t.value;if(d.k)S.d[d.k]=t.value;if(d.y)S.ty.n=t.value;
 if(t.id==='n1'){const n=t.value.length,s=n<12?(n?1:0):n<16?2:n<20?3:4;document.querySelectorAll('#mt i').forEach((b,i)=>b.classList.toggle('on',i<s));$('#ms').textContent=['At least 12 characters. Four unrelated words work well.','Too short: use at least 12 characters.','Fair. Longer is safer.','Good','Strong'][s]}
 if(d.t){const a=$('#app').classList;if(d.t==='dk'){dark=t.checked;a.toggle('dk',dark);a.toggle('lt',!dark);index()}if(d.t==='big'){a.toggle('big',t.checked);draw()}if(d.t==='nofp'){S.nofp=t.checked;draw()}}});
 document.addEventListener('change',e=>{const n=e.target.dataset.v,c=checks[n];if(c){const r=e.target.value?c(e.target.value):true;$(`[data-w="${n}"]`).textContent=r===true?'':r}});
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==S.scr)go(h)});
-const start=d=>{if(C[d?.pal])paint(d.pal);else paint(pal);const h=location.hash.slice(1);if(d?.scr&&V[d.scr])S.scr=d.scr;else if(V[h])S.scr=h;draw()};
-const hot=self.claude?.hot;hot?.snapshot?.(()=>({scr:S.scr,pal}));hot?.ready?hot.ready(start):start(hot?.data??{});
+const start=d=>{paint('dusk');const h=location.hash.slice(1);if(d?.scr&&V[d.scr])S.scr=d.scr;else if(V[h])S.scr=h;else S.scr='list';head(H[d?.top]?d.top:'open')};
+const hot=self.claude?.hot;hot?.snapshot?.(()=>({scr:S.scr,top}));hot?.ready?hot.ready(start):start(hot?.data??{});
 }
 </script></body></html>
