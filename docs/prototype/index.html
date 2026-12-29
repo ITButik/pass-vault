@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Pass Vault prototype</title>
-<meta name="claude:search" content="Clickable prototype of Pass Vault, an offline Android password manager. Tap through setup, unlock, the item list, adding items, four kinds of item lock, backup, restore and settings, or jump to any screen from the Screens list. Frosted-glass panels over soft shapes, in four colours with light and dark versions. Sample data only; nothing is saved or protected.">
+<meta name="claude:search" content="Clickable prototype of Pass Vault, an offline Android password manager. Tap through setup, unlock, the item list, adding items, four kinds of item lock, backup, restore and settings, or jump to any screen from the Screens list. Frosted-glass panels over soft shapes, in ten colours with light and dark versions. Sample data only; nothing is saved or protected.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 /* Review prototype only: no real storage, passwords or encryption. */
@@ -36,13 +36,19 @@ background-color:light-dark(var(--g),var(--d));
 background-image:radial-gradient(circle at 92% 13%,var(--c1) 0 25%,transparent 25.3%),radial-gradient(circle at 4% 43%,var(--c2) 0 23%,transparent 23.3%),radial-gradient(circle at 88% 70%,var(--c3) 0 21%,transparent 21.3%),radial-gradient(circle at 14% 98%,var(--c1) 0 17%,transparent 17.3%)}
 .c-frost{--g:#e8edf6;--o1:#8db5ff;--o2:#c6b3ff;--o3:#93dfe6;--li:#141a27;--p:#2350c8;--d:#0c101a;--n1:#24408a;--n2:#46337f;--n3:#1a5563;--dg:#b0c8ff}
 .c-sage{--g:#edeee4;--o1:#a3c8a0;--o2:#ebd18a;--o3:#97c6be;--li:#1a251e;--p:#2c5a43;--d:#0f1510;--n1:#2d4c37;--n2:#574a22;--n3:#214943;--dg:#aedabb}
-.c-clay{--g:#f5ece5;--o1:#f4a488;--o2:#f5cf8a;--o3:#e2a6bc;--li:#2b1b17;--p:#963a1e;--d:#17100e;--n1:#6b3526;--n2:#5e451f;--n3:#582c40;--dg:#ffbca4}
-.c-mono{--g:#e7e8eb;--o1:#c0c7d2;--o2:#ffffff;--o3:#b0bac9;--li:#15171b;--p:#1c1f25;--d:#0e0f12;--n1:#3d424c;--n2:#25282f;--n3:#596070;--dg:#e4e7ed}
+.c-sky{--g:#e9f3fa;--o1:#8fcdf5;--o2:#b9d3ff;--o3:#a5e6dc;--li:#10212d;--p:#0b5e94;--d:#0a131a;--n1:#1d5478;--n2:#2c4685;--n3:#1b5a57;--dg:#a4d8f8}
+.c-glacier{--g:#e9f4f4;--o1:#93d9e3;--o2:#b4e6cf;--o3:#a9c6f2;--li:#10262a;--p:#0b616d;--d:#091517;--n1:#1b5560;--n2:#24564a;--n3:#2b457a;--dg:#a0e0e8}
+.c-iris{--g:#efecf7;--o1:#bba9f5;--o2:#f0b6d6;--o3:#a3bdf8;--li:#1f1a30;--p:#5538ad;--d:#110e1b;--n1:#44347f;--n2:#652f56;--n3:#29427f;--dg:#cbbdff}
+.c-dusk{--g:#eceef5;--o1:#9facdf;--o2:#e8bfc6;--o3:#a9d0e2;--li:#191d2e;--p:#3b4a94;--d:#0e1019;--n1:#333f77;--n2:#5e3843;--n3:#27505f;--dg:#bcc7f8}
+.c-mint{--g:#eaf4ee;--o1:#98dbb9;--o2:#cfe59a;--o3:#93d6d9;--li:#12261d;--p:#14684a;--d:#0b1511;--n1:#1f5a42;--n2:#4a5824;--n3:#1d5357;--dg:#a0e2c0}
+.c-olive{--g:#f0efe3;--o1:#c2c98c;--o2:#ecca92;--o3:#a6c4a0;--li:#23251a;--p:#525c1e;--d:#13140d;--n1:#4d5526;--n2:#644a22;--n3:#32543a;--dg:#d5dda0}
+.c-fern{--g:#e9eee8;--o1:#8dba97;--o2:#c0d6a6;--o3:#a9c3cf;--li:#15231a;--p:#245b38;--d:#0c130e;--n1:#28533a;--n2:#41552a;--n3:#2c4957;--dg:#a5d6b2}
+.c-meadow{--g:#edf1ea;--o1:#aed39a;--o2:#9fcdf0;--o3:#f0dc92;--li:#1a2519;--p:#33621f;--d:#0e140c;--n1:#365628;--n2:#234f73;--n3:#5f5122;--dg:#badfa6}
 header,footer,.box,.o,.g button,.chips button,.b.s,.icg button,.tile,.in{background:var(--card);border:1px solid var(--edge);box-shadow:0 8px 24px light-dark(rgba(30,40,70,.1),rgba(0,0,0,.28)),inset 0 1px 0 light-dark(rgba(255,255,255,.8),rgba(255,255,255,.12));-webkit-backdrop-filter:blur(20px) saturate(1.25);backdrop-filter:blur(20px) saturate(1.25)}
 header,footer{position:absolute;left:10px;right:10px;z-index:2;border-radius:24px}
 .app{position:relative;height:100%;overflow:hidden;font-size:calc(16px*var(--t));display:flex;flex-direction:column}
-.pal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.pal button{text-align:center;font-weight:650;font-size:14px;padding:4px;border-radius:18px;border:2px solid transparent}.pal button[aria-pressed=true]{border-color:#fff}
-.mini{display:block;height:132px;border-radius:14px;padding:12px 9px;margin-bottom:6px}.mini.dk{color-scheme:dark}.mini.lt{color-scheme:light}.mini>span{display:flex;flex-direction:column;gap:9px}
+.pal{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px 4px}.pal button{text-align:center;font-weight:650;font-size:14px;padding:4px;border-radius:18px;border:2px solid transparent}.pal button[aria-pressed=true]{border-color:#fff}
+.mini{display:block;height:128px;border-radius:14px;padding:11px 7px;margin-bottom:6px}.mini.dk{color-scheme:dark}.mini.lt{color-scheme:light}.mini>span{display:flex;flex-direction:column;gap:9px}
 .mini i{display:block;height:29px;border-radius:9px;background:var(--card);border:1px solid var(--edge);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}.mini i:last-child{background:var(--btn);border:0}
 .app.dk{color-scheme:dark}.app.lt{color-scheme:light}.app.big{--t:2}
 header{top:10px;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 10px;min-height:64px}
@@ -296,7 +302,7 @@ const G=[
 ['Settings and data',[['Settings','go:app-settings'],['Change password','go:change-password'],['Change recovery code','go:change-code'],['Your own types','go:types'],['Edit a type','type:car'],['Backup','go:backup'],['Restore','go:restore'],['Delete everything','go:delete-everything']]]];
 Object.assign(A,{empty(){S.items=[];go('list')},see(n){S.cur=+n;go('item')},see2(){S.cur=7;S.d=null;go('change-lock')},lk1(n){go('list');openItem(n)},ukdemo(){A.new('note');setkey(0,shut)}});
 let dark=null,pal='frost';
-const C={frost:'Frost',sage:'Sage',clay:'Clay',mono:'Mono'};let glass=46;
+const C={frost:'Frost',sky:'Sky',glacier:'Glacier',iris:'Iris',dusk:'Dusk',sage:'Sage',mint:'Mint',olive:'Olive',fern:'Fern',meadow:'Meadow'};let glass=46;
 const paint=k=>{$('#app').classList.replace('c-'+pal,'c-'+k);pal=k;$('#col').textContent='Colour: '+C[k];index()};
 A.pal=paint;
 function index(){const c=S.scr;const m=(dark??isDark())?'dk':'lt';$('#idx').innerHTML=`<h2>Colour</h2><div class="pal">${Object.entries(C).map(([k,n])=>`<button data-ix="pal:${k}" aria-pressed="${k===pal}"><span class="mini c-${k} ${m}"><span><i></i><i></i><i></i></span></span>${n}</button>`).join('')}</div><label for="gl">See-through</label><input type="range" id="gl" min="24" max="76" value="${100-glass}" style="width:100%;height:44px"><p>Slide right for clearer glass, left for more solid.</p>`+G.map(([h,l])=>`<h2>${h}</h2><div class="l">${l.map(([n,a])=>`<button data-ix="${a}" aria-current="${a==='go:'+c}">${n}</button>`).join('')}</div>`).join('')+`<h2>Try different conditions</h2>${[['dk','Dark mode',dark??isDark()],['big','Very large text (200%)',$('#app').classList.contains('big')],['nofp','Phone has no fingerprint set up',S.nofp]].map(([k,t,v])=>`<label for="t-${k}"><input type="checkbox" id="t-${k}" data-t="${k}" ${v?'checked':''}>${t}</label>`).join('')}<div class="l"><button data-ix="reset">Bring back sample items</button></div><p>Nothing you type is saved or protected. Don’t use real passwords.</p>`}
