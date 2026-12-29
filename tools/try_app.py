@@ -70,7 +70,14 @@ def tap(text, field=False):
 def hide_keyboard():
     if "mInputShown=true" in adb("shell", "dumpsys", "input_method"): adb("shell", "input", "keyevent", "111"); time.sleep(.7)
 
-def fill(label, text): tap(label, True); adb("shell", "input", "text", text); time.sleep(.4); hide_keyboard(); print("  filled:", label, flush=True)
+def fill(label, text):
+    """Slow emulators can lose typed characters, so the box is checked. Every retype is logged, in case the app is at fault."""
+    for attempt in range(3):
+        tap(label, True); adb("shell", "input", "text", text); time.sleep(.4); hide_keyboard()
+        if any(text in (n.get("text") or "") for n in nodes()): print("  filled:", label, flush=True); return
+        print(f"::warning::Typing into {label} was incomplete, try {attempt + 1}", flush=True)
+        tap(label, True); adb("shell", "input", "keyevent", "123", *["67"] * 40); hide_keyboard()
+    fail(f"Couldn't type into: {label}")
 def start(): adb("shell", "am", "start", "-W", "-n", f"{APP}/com.itbutik.passvault.MainActivity")
 def step(t): print("ok:", t, flush=True)
 
@@ -105,7 +112,7 @@ start(); see(ITEM)
 if paste(): fail("The copied password was still on the clipboard")
 hide_keyboard(); step("copied password cleared after 30 seconds")
 
-tap("Clear search"); hide_keyboard(); tap(ITEM); tap("Change lock"); tap("Unique key"); tap("Save lock")
+tap(ITEM); tap("Change lock"); tap("Unique key"); tap("Save lock")
 fill("Unique key", KEY); fill("Type the key again", KEY); tap("I understand"); tap("Save key"); see("Delete item"); step("item locked with a unique key")
 tap("Back"); tap(ITEM); see("Unique key needed"); fill("Unique key", "wrongwrong11"); tap("Open item"); see("4 tries left"); step("wrong unique key refused")
 def open_locked():

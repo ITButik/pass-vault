@@ -54,7 +54,7 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 2. **Items** (done): all built-in types, list, search, add, edit, copy, Standard lock, hidden titles
 3. **Locks** (built, being tested): Fingerprint, Master password and Unique key locks, waits per item
 4. **Backup and extras:** backup, restore, custom types, delete everything
-5. **Release:** accessibility, 1,000 items, acceptance tests, security review, Play preparation
+5. **Release:** hide typed secrets from accessibility services that aren't real accessibility tools (they can read the text in password boxes today), accessibility, 1,000 items, acceptance tests, security review, Play preparation
 
 ## Commands
 `./gradlew :core:test :storage:testDebugUnitTest :app:testStagingDebugUnitTest` runs all tests; pictures of the screens go to `app/build/shots`.
