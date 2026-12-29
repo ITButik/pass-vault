@@ -57,11 +57,12 @@ def see(text, seconds=25):
         if any(text in t for t in texts(ns)): return ns
     fail(f"Expected to see: {text}")
 
-def tap(text, field=False):
+def tap(text, field=False, last=False):
+    """[last] picks the button when the page title has the same words."""
     for i in range(8):
         ns = nodes()
         if close_root_warning(ns): continue
-        for n in ns:
+        for n in reversed(ns) if last else ns:
             # A box carries its label as a description; a page title with the same words is plain text.
             if text in ((n.get("content-desc"),) if field else (n.get("text"), n.get("content-desc"))) and press(n): return
         # With the keyboard open, only the upper part of the screen scrolls.
@@ -134,7 +135,12 @@ def tap_any(*names):
         # The keyboard can cover the picker's Save button, which then has no size. Back closes the keyboard first.
         if keyboard_open(): print("  keyboard open over the file picker", flush=True); adb("shell", "input", "keyevent", "4"); time.sleep(1)
         for n in nodes():
-            if any(x.lower() == t.lower() for t in (n.get("text") or "", n.get("content-desc") or "") for x in names) and press(n): return
+            if any(x.lower() == t.lower() for t in (n.get("text") or "", n.get("content-desc") or "") for x in names):
+                if press(n): return
+                # Android 11's inspection tool leaves out the bottom strip of the screen, where the picker's Save button is.
+                w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+                print("  button is in the strip above the navigation bar", flush=True)
+                adb("shell", "input", "tap", str(w * 88 // 100), str(h - 198)); time.sleep(1); return
         time.sleep(1)
     fail(f"Couldn't tap any of: {names}")
 def find_in_picker(start_of_name):
@@ -171,7 +177,7 @@ see("Replace your vault?"); fill("Master password", PW2); tap("Replace my vault"
 if any("ExtraItem" in t for t in texts(ns)): fail("Restoring didn't replace the vault")
 open_locked(); step("backup restored, and the unique key still opens its item")
 adb("shell", "am", "force-stop", APP); start(); see("Unlock your vault"); fill("Master password", PW2); tap("Unlock"); see(ITEM); step("restored vault opens after a restart")
-tap("Settings"); tap("Delete everything"); fill("Master password", PW2); fill("Type DELETE to confirm", "DELETE"); tap("Delete everything"); see("Get started"); step("everything deleted")
+tap("Settings"); tap("Delete everything"); fill("Master password", PW2); fill("Type DELETE to confirm", "DELETE"); tap("Delete everything", last=True); see("Get started"); step("everything deleted")
 adb("shell", "am", "force-stop", APP); start(); see("Get started"); step("still empty after a restart")
 
 if adb("logcat", "-d", "-b", "crash", check=False).strip(): fail("The app crashed")
