@@ -1,107 +1,29 @@
-# Tests every push, tries the finished APK on an emulator, then publishes it as "Latest test build".
+# Temporary experiment, never merged: which emulator setup survives the Android 15 test?
 name: Test build
-
-on:
-  push:
-    branches: [develop, main]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: test-build
-  cancel-in-progress: false
-
-env:
-  BUILD_NUMBER: ${{ github.run_number }}
-
+on: { workflow_dispatch: }
+permissions: { contents: read, actions: read }
 jobs:
-  tests:
+  try:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v5
-        with: { cache-read-only: false }
-      - name: Run all tests, and check the Google Play format still builds
-        run: ./gradlew :core:test :storage:testDebugUnitTest :app:testStagingDebugUnitTest :app:bundleLiveRelease --stacktrace
-
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    outputs:
-      signed: ${{ steps.key.outputs.signed }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v5
-        with: { cache-read-only: false } # keep downloads between builds on develop too
-      - name: Prepare the fixed test signing key
-        id: key
-        env:
-          KEY: ${{ secrets.ANDROID_TEST_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$KEY" ]; then
-            echo "$KEY" | base64 -d > "$RUNNER_TEMP/test.keystore"
-            echo "TEST_KEYSTORE_PATH=$RUNNER_TEMP/test.keystore" >> "$GITHUB_ENV"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::The signing secrets are missing, so this build is tested but not published."
-          fi
-          echo "BUILD_DATE=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
-      - name: Build the APK
-        env:
-          TEST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
-        run: |
-          ./gradlew :app:assembleStagingRelease --stacktrace
-          cp app/build/outputs/apk/staging/release/app-staging-release.apk pass-vault-test.apk
-      - name: Check the APK
-        run: bash tools/check-apk.sh pass-vault-test.apk
-      - uses: actions/upload-artifact@v5
-        with: { name: pass-vault-test, path: pass-vault-test.apk, retention-days: 3 }
-
-  try-on-emulator:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35]
+        include:
+          - { name: "35 as now", api: 35, args: "-gpu swiftshader_indirect" }
+          - { name: "35 no Vulkan", api: 35, args: "-gpu swiftshader_indirect -feature -Vulkan" }
+          - { name: "35 swangle", api: 35, args: "-gpu swangle_indirect" }
+          - { name: "34 as now", api: 34, args: "-gpu swiftshader_indirect" }
+          - { name: "36 as now", api: 36, args: "-gpu swiftshader_indirect" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
-        with: { name: pass-vault-test }
-      - name: Start an Android ${{ matrix.api }} phone
+        with: { name: pass-vault-test, run-id: 52491333899, github-token: "${{ github.token }}" }
+      - name: Start
         env:
           ANDROID_AVD_HOME: ${{ runner.temp }}/avd
+          EMULATOR_ARGS: ${{ matrix.args }}
         run: bash tools/start-emulator.sh ${{ matrix.api }}
-      - name: Set up, lock, restart and unlock the vault
+      - name: Try
         run: python3 tools/try_app.py pass-vault-test.apk
-
-  publish:
-    needs: [tests, build, try-on-emulator]
-    if: needs.build.outputs.signed == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v5
-        with: { name: pass-vault-test }
-      - name: Replace the "Latest test build" download
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          NOTES="Build $BUILD_NUMBER · $(date -u +'%Y-%m-%d %H:%M UTC') · ${GITHUB_REF_NAME} · ${GITHUB_SHA::7}
-
-          On your phone: tap pass-vault-test.apk below, then open it to install. It installs over earlier test builds.
-
-          Test build: use made-up data only."
-          gh release delete test-latest --cleanup-tag --yes || true
-          gh release create test-latest pass-vault-test.apk --prerelease --title "Latest test build" --notes "$NOTES" --target "$GITHUB_SHA"
