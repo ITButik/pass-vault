@@ -46,7 +46,7 @@ if "Spy" not in spied() or not re.search("Network|Connected|Display|Battery", sp
 print("  the spy app can read Android's Settings", flush=True)
 stop(); adb("logcat", "-c", check=False); start(); time.sleep(4)
 # Looking at the screen pauses other accessibility apps for a moment, so the spy gets time to come back before anything is typed.
-box = next((n for n in nodes() if n.get("password") == "true"), None) or fail("No password box")
+box = next((n for n in see("Unlock your vault") if n.get("password") == "true"), None) or fail("No password box")
 x1, y1, x2, y2 = map(int, re.findall(r"\d+", box.get("bounds"))); time.sleep(3); adb("logcat", "-c", check=False)
 adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(2); adb("shell", "input", "text", PW); time.sleep(3); typed = spied()
 hide_keyboard(); tap("Unlock"); see("Sample 0001"); time.sleep(3); adb("logcat", "-c", check=False); adb("shell", "input", "swipe", "500", "1500", "500", "900", "300"); time.sleep(4); listed = spied()

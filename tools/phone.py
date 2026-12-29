@@ -72,7 +72,11 @@ def tap(text, field=False, last=False):
 
 def keyboard_open(): return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
 def hide_keyboard():
-    if keyboard_open(): adb("shell", "input", "keyevent", "111"); time.sleep(.7)
+    """Back, like a person. While the keyboard is open, Android uses Back only to close it, so it is checked right before."""
+    for _ in range(3):
+        if not keyboard_open(): return
+        adb("shell", "input", "keyevent", "4"); time.sleep(1)
+    if keyboard_open(): fail("The keyboard doesn't close")
 
 def fill(label, text):
     """Slow emulators can lose typed characters, so the box is checked. Every retype is logged, in case the app is at fault."""
