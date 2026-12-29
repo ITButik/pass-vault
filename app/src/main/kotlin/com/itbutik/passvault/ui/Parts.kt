@@ -2,6 +2,7 @@
 
 package com.itbutik.passvault.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -13,7 +14,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -91,7 +91,7 @@ enum class Look { MAIN, SECOND, LINK, DANGER }
 fun Btn(text: String, modifier: Modifier = Modifier, look: Look = Look.MAIN, icon: Glyph? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(18.dp)
-    val ink = when (look) { Look.MAIN -> p.onAccent; Look.DANGER -> Color.White; Look.SECOND -> p.ink; Look.LINK -> p.accent }
+    val ink = when (look) { Look.MAIN -> p.onAccent; Look.DANGER -> Color.White; Look.SECOND -> p.ink; Look.LINK -> p.link }
     Row(
         modifier.fillMaxWidth().heightIn(min = if (look == Look.LINK) 48.dp else 56.dp)
             .then(when (look) { Look.DANGER -> Modifier.clip(shape).background(Color(0xFFB3261E)); Look.MAIN -> Modifier.clip(shape).background(if (enabled) p.accent else p.accent.copy(alpha = .45f)); Look.SECOND -> Modifier.glass(shape); Look.LINK -> Modifier.clip(shape) })
@@ -199,7 +199,7 @@ fun PlainField(
         textStyle = TextStyle(color = p.ink, fontSize = 17.sp, lineHeight = 23.sp), cursorBrush = SolidColor(p.accent),
         keyboardOptions = KeyboardOptions(capitals, autoCorrectEnabled = false, keyboardType = keyboard, imeAction = if (lines > 1) ImeAction.Default else ImeAction.Next),
         lineLimits = if (lines > 1) TextFieldLineLimits.MultiLine(lines) else TextFieldLineLimits.SingleLine,
-        decorator = { inner -> Box(Modifier.padding(14.dp, 13.dp), Alignment.TopStart) { if (state.text.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, Modifier.clearAndSetSemantics {}, 17.sp, color = p.muted); inner() } },
+        decorator = { inner -> Box(Modifier.padding(14.dp, 13.dp), if (lines > 1) Alignment.TopStart else Alignment.CenterStart) { if (state.text.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, Modifier.clearAndSetSemantics {}, 17.sp, color = p.muted); inner() } },
     )
     buttons()
 }
@@ -212,7 +212,7 @@ fun LabelledBox(label: String, note: String, state: TextFieldState, hint: String
     Column(Modifier.padding(bottom = 16.dp)) {
         if (label.isNotEmpty()) Text(if (note.isEmpty()) label else "$label ($note)", Modifier.padding(bottom = 6.dp).clearAndSetSemantics {}, 15.sp, FontWeight.SemiBold)
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).glass(RoundedCornerShape(15.dp), p.field, p.ink.copy(alpha = .5f)).padding(end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            content(Modifier.onFocusChanged { typing = it.isFocused })
+            content(Modifier.heightIn(min = 54.dp).onFocusChanged { typing = it.isFocused })
         }
         hint?.let { Hint(it, Modifier.padding(top = 6.dp)) }
         val problem = if (typing) null else warning(state.text.toString())
@@ -234,7 +234,12 @@ fun SecretField(
     val p = LocalPalette.current
     var shown by remember { mutableStateOf(false) }
     BasicSecureTextField(
-        state, focus.weight(1f).semantics { contentDescription = label },
+        state,
+        focus.weight(1f).semantics {
+            contentDescription = label
+            // Apps with accessibility access get dots, like people looking at the screen, unless the user taps Show.
+            if (!shown) AnnotatedString("•".repeat(state.text.length)).let { editableText = it; inputText = it }
+        },
         textStyle = TextStyle(color = p.ink, fontSize = 17.sp), cursorBrush = SolidColor(p.accent),
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = if (digits) KeyboardType.NumberPassword else KeyboardType.Password, imeAction = if (last) ImeAction.Done else ImeAction.Next),
         onKeyboardAction = if (last) KeyboardActionHandler { onDone() } else null,
@@ -342,10 +347,10 @@ fun GlassLock(modifier: Modifier = Modifier) {
 @Composable
 fun SheetPanel(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPalette.current
-    Box(Modifier.fillMaxSize().background(Color(0x70080B14)).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose).imePadding(), Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().background(Color(0x70080B14)).pointerInput(onClose) { detectTapGestures { onClose() } }.imePadding(), Alignment.BottomCenter) {
         Column(
             Modifier.statusBarsPadding().padding(top = 20.dp).fillMaxWidth().glass(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), p.sheet)
-                .clickable(remember { MutableInteractionSource() }, null) {}.semantics { paneTitle = title }
+                .pointerInput(Unit) { detectTapGestures {} }.semantics { paneTitle = title }
                 .verticalScroll(rememberScrollState()).padding(18.dp, 18.dp, 18.dp, 18.dp).navigationBarsPadding(),
         ) {
             Row(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Heading(title, Modifier.weight(1f), size = 20.sp); IconBtn(Glyph.CLOSE, "Close", onClick = onClose) }

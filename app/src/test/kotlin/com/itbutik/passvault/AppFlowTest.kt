@@ -6,6 +6,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -101,6 +103,7 @@ class AppFlowTest {
     private val tools = object : TestTools {
         override var screenshotsAllowed = false
         override fun measureUnlock(done: (Long) -> Unit) = done(850)
+        override fun addItems(done: (Int) -> Unit) = done(1000)
         override fun eraseVault() {}
     }
 
@@ -116,8 +119,18 @@ class AppFlowTest {
     private fun tap(text: String) { rule.onNode(hasClickAction() and (hasText(text) or hasContentDescription(text))).let { n -> runCatching { n.performScrollTo() }; n.performClick() }; rule.waitForIdle() }
     private fun type(label: String, text: String) { rule.onNode(hasSetTextAction() and hasContentDescription(label)).run { performTextClearance(); performTextInput(text) }; rule.waitForIdle() }
     private fun see(text: String) { rule.onAllNodes(hasText(text, substring = true)).onFirst().assertExists("Not on screen: $text") }
+    /** U7: every control is at least 48 dp in both directions and says what it is. Runs on every screen that gets a picture. */
+    private fun checkControls(name: String) {
+        val px = 48 * RuntimeEnvironment.getApplication().resources.displayMetrics.density
+        for (n in rule.onAllNodes(hasClickAction() or hasSetTextAction()).fetchSemanticsNodes()) {
+            val c = n.config
+            val label = (c.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + c.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }).joinToString(" ")
+            assertTrue("$name: a control has no label at ${n.boundsInRoot}", label.isNotBlank())
+            assertTrue("$name: “$label” is too small: ${n.size}", n.size.width >= px - 1 && n.size.height >= px - 1)
+        }
+    }
     private fun shot(name: String) {
-        rule.waitForIdle()
+        rule.waitForIdle(); checkControls(name)
         val b = rule.onRoot().captureToImage().asAndroidBitmap()
         File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -151,6 +164,15 @@ class AppFlowTest {
         tap("Lock now"); assertEquals(Screen.UNLOCK, screen); assertFalse(vault.isUnlocked)
         assertEquals("Lock now must not ask for a fingerprint straight away", listOf("Turn on fingerprint"), finger.titles); shot("06-unlock")
         tap("Use fingerprint"); assertTrue(vault.isUnlocked)
+    }
+
+    /** Apps with accessibility access must not be able to read what is typed in a password box. */
+    @Test fun typedPasswordsAreHiddenFromOtherApps() {
+        launch(); tap("Get started"); type("Master password", PW)
+        val box = rule.onNodeWithContentDescription("Master password")
+        hidden(PW); assertFalse(box.fetchSemanticsNode().config.toString().contains(PW)); box.assert(hasText("•".repeat(PW.length)))
+        tap("Show Master password"); box.assert(hasText(PW)); tap("Hide Master password"); hidden(PW)
+        type("Type it again", PW); tap("Continue"); assertEquals("masking doesn't change what is typed", Screen.NEW_RECOVERY, screen)
     }
 
     @Test fun wrongPasswordsCountDownThenWait() {

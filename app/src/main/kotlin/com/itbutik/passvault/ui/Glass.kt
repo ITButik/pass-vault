@@ -46,22 +46,22 @@ class Palette(
     val ground: Color, val shape1: Color, val shape2: Color, val shape3: Color,
     val ink: Color, val muted: Color, val accent: Color, val onAccent: Color,
     val veil: Color, val field: Color, val edge: Color, val line: Color, val tile: Color, val sheet: Color,
-    val warn: Color, val danger: Color, val dangerText: Color, val behind: Float,
+    val warn: Color, val danger: Color, val dangerText: Color, /** The accent, dark enough to read on the bare backdrop. */ val link: Color, val behind: Float,
 )
 
 val DuskLight = Palette(
     ground = Color(0xFFECEEF5), shape1 = Color(0xFF9FACDF), shape2 = Color(0xFFE8BFC6), shape3 = Color(0xFFA9D0E2),
-    ink = Color(0xFF191D2E), muted = Color(0xFF3F4354), accent = Color(0xFF3B4A94), onAccent = Color.White,
+    ink = Color(0xFF191D2E), muted = Color(0xFF3C4051), accent = Color(0xFF3B4A94), onAccent = Color.White,
     veil = Color.White.copy(alpha = .7f), field = Color.White.copy(alpha = .8f), edge = Color.White.copy(alpha = .9f),
     line = Color(0x21191D2E), tile = Color.White.copy(alpha = .66f), sheet = Color.White.copy(alpha = .9f),
-    warn = Color(0xE6FFF3D6), danger = Color(0xE6FFE2DE), dangerText = Color(0xFFA51D16), behind = 1f,
+    warn = Color(0xE6FFF3D6), danger = Color(0xE6FFE2DE), dangerText = Color(0xFF811711), link = Color(0xFF303D79), behind = 1f,
 )
 val DuskDark = Palette(
     ground = Color(0xFF0E1019), shape1 = Color(0xFF333F77), shape2 = Color(0xFF5E3843), shape3 = Color(0xFF27505F),
     ink = Color(0xFFF1F3F7), muted = Color(0xFFD0D3DC), accent = Color(0xFFBCC7F8), onAccent = Color(0xFF0E1019),
     veil = Color.White.copy(alpha = .09f), field = Color.White.copy(alpha = .12f), edge = Color.White.copy(alpha = .22f),
     line = Color.White.copy(alpha = .13f), tile = Color.White.copy(alpha = .12f), sheet = Color(0xF01B1E2B),
-    warn = Color(0x73825F19), danger = Color(0x808C2828), dangerText = Color(0xFFFFACA3), behind = .6f,
+    warn = Color(0x73825F19), danger = Color(0x808C2828), dangerText = Color(0xFFFFACA3), link = Color(0xFFBCC7F8), behind = .6f,
 )
 
 val LocalPalette = staticCompositionLocalOf { DuskLight }

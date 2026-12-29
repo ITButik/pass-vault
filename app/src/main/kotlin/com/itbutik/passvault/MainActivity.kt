@@ -17,6 +17,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.itbutik.passvault.core.Crypto
+import com.itbutik.passvault.core.Field
+import com.itbutik.passvault.core.FieldKind
+import com.itbutik.passvault.core.ItemContent
+import com.itbutik.passvault.core.ItemTypes
 import com.itbutik.passvault.core.KdfParams
 import com.itbutik.passvault.device.AndroidFiles
 import com.itbutik.passvault.device.AndroidFingerprint
@@ -45,6 +49,8 @@ class MainActivity : FragmentActivity() {
         // S20: ignore taps while another app covers the screen, and hide such windows where Android allows it.
         window.decorView.filterTouchesWhenObscured = true
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
+        // Only real accessibility tools, such as TalkBack, may read the screen. Android 14 and later enforce this.
+        if (Build.VERSION.SDK_INT >= 34) window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         model.fingerprint = AndroidFingerprint(this)
         model.files = files
@@ -80,6 +86,20 @@ class MainActivity : FragmentActivity() {
                     val t = System.nanoTime()
                     Crypto.deriveKey("speed test only".toCharArray(), Crypto.randomBytes(16), KdfParams.DEFAULT).wipe()
                     (System.nanoTime() - t) / 1_000_000
+                })
+            }
+        }
+
+        override fun addItems(done: (Int) -> Unit) {
+            lifecycleScope.launch {
+                done(withContext(Dispatchers.Default) {
+                    val types = ItemTypes.BUILT_IN
+                    // Stops when the vault locks.
+                    (1..1000).takeWhile { n ->
+                        val t = types[n % types.size]
+                        val fields = t.fields.map { Field(it.name, it.kind, if (it.kind == FieldKind.CHOICE) it.choices.first() else "Sample $n") }
+                        runCatching { app.items.save(null, ItemContent("Sample %04d".format(n), t.id, t.name, t.icon, fields)).close() }.isSuccess
+                    }.size
                 })
             }
         }

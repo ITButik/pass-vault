@@ -4,6 +4,7 @@ name: Test build
 on:
   push:
     branches: [develop, main]
+    paths-ignore: ['**.md', 'docs/**', 'playbook/**'] # documents don't change the app
   workflow_dispatch:
 
 permissions:
@@ -58,12 +59,15 @@ jobs:
         env:
           TEST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
         run: |
-          ./gradlew :app:assembleStagingRelease --stacktrace
+          ./gradlew :app:assembleStagingRelease :spy:assembleDebug --stacktrace
           cp app/build/outputs/apk/staging/release/app-staging-release.apk pass-vault-test.apk
+          cp tools/spy/build/outputs/apk/debug/spy-debug.apk spy.apk
       - name: Check the APK
         run: bash tools/check-apk.sh pass-vault-test.apk
       - uses: actions/upload-artifact@v5
         with: { name: pass-vault-test, path: pass-vault-test.apk, retention-days: 3 }
+      - uses: actions/upload-artifact@v5
+        with: { name: spy, path: spy.apk, retention-days: 3 }
 
   try-on-emulator:
     needs: build
@@ -73,16 +77,23 @@ jobs:
       fail-fast: false
       matrix:
         api: [30, 35, 36]
+        check: [everyday, stress]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with: { name: pass-vault-test }
+      - uses: actions/download-artifact@v5
+        with: { name: spy }
       - name: Start an Android ${{ matrix.api }} phone
         env:
           ANDROID_AVD_HOME: ${{ runner.temp }}/avd
         run: bash tools/start-emulator.sh ${{ matrix.api }}
-      - name: Set up, lock, restart and unlock the vault
+      - name: Use the app like a person would
+        if: matrix.check == 'everyday'
         run: python3 tools/try_app.py pass-vault-test.apk
+      - name: Forced closes, 1,000 items, restarts and a spying app
+        if: matrix.check == 'stress'
+        run: python3 tools/try_more.py pass-vault-test.apk spy.apk
 
   publish:
     needs: [tests, build, try-on-emulator]

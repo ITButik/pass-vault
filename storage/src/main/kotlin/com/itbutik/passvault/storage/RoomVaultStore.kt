@@ -14,6 +14,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.itbutik.passvault.core.Attempts
 import com.itbutik.passvault.core.BackupStore
 import com.itbutik.passvault.core.TypeRecord
@@ -160,7 +161,15 @@ class RoomVaultStore(private val db: VaultDb) : VaultStore, ItemStore, TypeStore
     private fun Attempts.row() = AttemptsRow(failures, waitMs, startedAt, boot)
 
     companion object {
-        fun open(context: Context, name: String = "vault.db") =
-            RoomVaultStore(Room.databaseBuilder(context.applicationContext, VaultDb::class.java, name).build())
+        /**
+         * The simple journal is emptied after every save, and freed space is overwritten, so old encrypted keys don't linger in the files
+         * after a password change. It also waits for the disk, so a power cut can't undo a counted wrong attempt (S17).
+         */
+        fun open(context: Context, name: String = "vault.db") = RoomVaultStore(
+            Room.databaseBuilder(context.applicationContext, VaultDb::class.java, name).setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+                .addCallback(object : RoomDatabase.Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) { db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() } }
+                }).build(),
+        )
     }
 }

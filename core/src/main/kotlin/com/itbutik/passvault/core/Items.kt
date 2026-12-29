@@ -378,7 +378,7 @@ internal object Codec {
     }
     fun contents(from: Opened): ItemContent = read(from) {
         val title = text(); val typeId = text(); val typeName = text(); val icon = text(); val notes = text()
-        ItemContent(title, typeId, typeName, icon, List(readInt()) { Field(text(), FieldKind.of(text()), text(), readBoolean()) }, notes)
+        ItemContent(title, typeId, typeName, icon, List(count()) { Field(text(), FieldKind.of(text()), text(), readBoolean()) }, notes)
     }
 
     fun type(t: ItemType) = write {
@@ -386,7 +386,7 @@ internal object Codec {
         t.fields.forEach { f -> text(f.name); text(f.kind.code); writeBoolean(f.required); writeBoolean(f.more); writeInt(f.choices.size); f.choices.forEach { text(it) } }
     }
     fun type(id: String, plain: ByteArray): ItemType = read({ it(plain) }) {
-        ItemType(id, text(), text(), List(readInt()) { FieldSpec(text(), FieldKind.of(text()), readBoolean(), readBoolean(), List(readInt()) { text() }) })
+        ItemType(id, text(), text(), List(count()) { FieldSpec(text(), FieldKind.of(text()), readBoolean(), readBoolean(), List(count()) { text() }) })
     }
 
     private fun write(body: DataOutputStream.() -> Unit): ByteArray =
@@ -400,6 +400,8 @@ internal object Codec {
     } as T
 
     private fun DataOutputStream.text(s: String) { val b = s.toByteArray(); writeInt(b.size); write(b); b.fill(0) }
+    /** A crafted backup must not be able to ask for a huge list. */
+    private fun DataInputStream.count() = readInt().also { if (it < 0 || it > available()) throw IOException("Bad count") }
     private fun DataInputStream.text(): String {
         val n = readInt()
         if (n < 0 || n > available()) throw IOException("Bad length")

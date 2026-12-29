@@ -37,6 +37,8 @@ import kotlinx.coroutines.delay
 interface TestTools {
     var screenshotsAllowed: Boolean
     fun measureUnlock(done: (Long) -> Unit)
+    /** Adds 1,000 made-up items, to check speed (Q1). */
+    fun addItems(done: (Int) -> Unit)
     fun eraseVault()
 }
 
@@ -305,11 +307,14 @@ private fun Sheets(sheet: Sheet, ui: Ui, m: AppModel, tools: TestTools?) {
         Sheet.TEST_TOOLS -> if (tools != null) SheetPanel("Test tools", close) {
             var shots by remember { mutableStateOf(tools.screenshotsAllowed) }
             var speed by remember { mutableStateOf("Tap to measure. The goal is under 2 seconds.") }
+            var added by remember { mutableStateOf("To check that a long list stays fast.") }
             Text("Only test builds have these.", Modifier.padding(bottom = 14.dp))
             Card {
                 SwitchLine(Glyph.PHONE, "Allow screenshots", "So you can send feedback pictures.", shots) { shots = it; tools.screenshotsAllowed = it }
                 Divider()
                 NavLine(Glyph.CLOCK, "Password check speed", speed) { speed = "Measuring…"; tools.measureUnlock { speed = "%.2f seconds".format(it / 1000.0) } }
+                Divider()
+                NavLine(Glyph.NOTE, "Add 1,000 sample items", added) { added = "Adding…"; tools.addItems { added = "$it items added" } }
             }
             Btn("Erase this test vault", look = Look.SECOND, onClick = tools::eraseVault)
         }

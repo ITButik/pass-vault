@@ -132,4 +132,19 @@ class RoomVaultStoreTest {
         if (version == 1) assertTrue(items.list().isEmpty()) else assertEquals(content, items.open(id)!!.content)
         items.save(null, content, lock = NewLock.unique(items.uniqueKey("quiet lantern 5".toCharArray()))); assertEquals(if (version == 1) 1 else 2, items.list().size)
     }
+
+    /** After a password change or a delete, the old encrypted copies must be gone from every file, not only from the tables. */
+    @Test fun nothingOldIsLeftInTheFiles() = background {
+        val name = "traces.db"
+        val dir = context.getDatabasePath(name).parentFile!!
+        fun has(b: ByteArray) = dir.listFiles()!!.filter { it.name.startsWith(name) }.any { f -> String(f.readBytes(), Charsets.ISO_8859_1).contains(String(b, Charsets.ISO_8859_1)) }
+        val store = RoomVaultStore.open(context, name).apply { load() }
+        val vault = Vault(store, phone, clock, KdfParams(64, 1, 1)); val items = Items(vault, store)
+        vault.create("mango river 42".toCharArray(), "k7m2".toCharArray())
+        val id = items.save(null, ItemContent("Bank", "note", "Secure note", "note", emptyList())).run { close(); id }
+        val slot = store.header()!!.master.vaultKey; val row = store.item(id)!!
+        assertTrue("the test can see saved data", has(slot) && has(row.itemKey))
+        vault.changeMaster("mango river 42".toCharArray(), "teacup violin 9".toCharArray()); items.delete(id)
+        assertFalse("old master password's copy of the key", has(slot)); assertFalse("deleted item", has(row.itemKey) || has(row.contents) || has(row.summary))
+    }
 }

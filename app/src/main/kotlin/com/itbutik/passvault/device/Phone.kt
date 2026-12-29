@@ -7,7 +7,6 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
 import com.itbutik.passvault.core.DeviceClock
 import com.itbutik.passvault.core.FingerprintUse
 import com.itbutik.passvault.core.HardwareKey
@@ -15,6 +14,7 @@ import com.itbutik.passvault.core.WrongKeyException
 import java.io.File
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -33,7 +33,7 @@ private object Keystore {
     fun find(alias: String) = store.getKey(alias, null) as SecretKey?
     fun delete(alias: String) = store.deleteEntry(alias)
 
-    /** Uses the separate StrongBox chip where the phone has one. */
+    /** Uses the separate StrongBox chip where the phone has one. Some phones report its absence or a fault as another ProviderException. */
     fun create(alias: String, extra: KeyGenParameterSpec.Builder.() -> Unit = {}): SecretKey {
         fun make(strongBox: Boolean): SecretKey {
             val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -41,7 +41,7 @@ private object Keystore {
                 .setKeySize(256).setIsStrongBoxBacked(strongBox).apply(extra).build()
             return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).apply { init(spec) }.generateKey()
         }
-        return try { make(true) } catch (e: StrongBoxUnavailableException) { make(false) }
+        return try { make(true) } catch (e: ProviderException) { make(false) }
     }
 }
 

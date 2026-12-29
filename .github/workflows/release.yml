@@ -1,0 +1,60 @@
+# Builds the real app, signed with the permanent key. Started by hand only, after the owner has approved a test build.
+name: Release (real app)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as 1.0.0. Always higher than the last one."
+        required: true
+      reviewed:
+        description: "Someone other than the developer has reviewed the security code (Q5)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check that a release is allowed
+        env:
+          REVIEWED: ${{ inputs.reviewed }}
+          KEY: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF_NAME" = main ] || stop "Releases are built from main only."
+          [ "$REVIEWED" = true ] || stop "The security review (Q5) must come first."
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "The version must look like 1.0.0."
+          [ -n "$KEY" ] && [ -n "$PASSWORD" ] || stop "The permanent signing key's secrets are missing."
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Run all tests
+        run: ./gradlew :core:test :storage:testDebugUnitTest :app:testStagingDebugUnitTest --stacktrace
+      - name: Build the APK and the Google Play file
+        env:
+          KEY: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          export RELEASE_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$RELEASE_KEYSTORE_PATH"' EXIT
+          echo "$KEY" | base64 -d > "$RELEASE_KEYSTORE_PATH"
+          # From 1.0.0 the build number follows the version, so a later version always installs over an earlier one.
+          IFS=. read -r a b c <<< "$VERSION"
+          export APP_VERSION_NAME="$VERSION" BUILD_NUMBER=$((10#$a * 10000 + 10#$b * 100 + 10#$c)) BUILD_DATE="$(date -u +%Y-%m-%d)"
+          ./gradlew :app:assembleLiveRelease :app:bundleLiveRelease --stacktrace
+          mkdir out
+          cp app/build/outputs/apk/live/release/app-live-release.apk "out/pass-vault-$VERSION.apk"
+          cp app/build/outputs/bundle/liveRelease/app-live-release.aab "out/pass-vault-$VERSION.aab"
+      - name: Check the APK
+        run: bash tools/check-apk.sh "out/pass-vault-$VERSION.apk"
+      - uses: actions/upload-artifact@v5
+        with: { name: "pass-vault-${{ inputs.version }}", path: out, retention-days: 30 }

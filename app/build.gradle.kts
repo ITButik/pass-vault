@@ -25,6 +25,17 @@ android {
             }
         }
     }
+    signingConfigs {
+        // The permanent key of the real app. It comes from GitHub Secrets, only in the release workflow.
+        create("releaseKey") {
+            System.getenv("RELEASE_KEYSTORE_PATH")?.let {
+                storeFile = file(it)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = "passvault"
+                keyPassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     flavorDimensions += "channel"
     productFlavors {
         // Test builds install beside the real app and have the hidden test tools.
@@ -39,6 +50,7 @@ android {
             dimension = "channel"
             buildConfigField("boolean", "TEST_TOOLS", "false")
             resValue("string", "app_name", "Pass Vault")
+            if (System.getenv("RELEASE_KEYSTORE_PATH") != null) signingConfig = signingConfigs.getByName("releaseKey")
         }
     }
     buildTypes {

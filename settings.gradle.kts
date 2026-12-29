@@ -7,4 +7,5 @@ dependencyResolutionManagement {
     repositories { google(); maven("https://maven-central.storage-download.googleapis.com/maven2/"); mavenCentral() }
 }
 rootProject.name = "pass-vault"
-include(":core", ":storage", ":app")
+include(":core", ":storage", ":app", ":spy")
+project(":spy").projectDir = file("tools/spy")
