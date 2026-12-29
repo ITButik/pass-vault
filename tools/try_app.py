@@ -143,15 +143,24 @@ def tap_any(*names):
                 adb("shell", "input", "tap", str(w * 88 // 100), str(h - 198)); time.sleep(1); return
         time.sleep(1)
     fail(f"Couldn't tap any of: {names}")
+def touch(n):
+    """A touch through the emulator's own touchscreen, so Android sees a real finger."""
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds"))); x, y = str((x1 + x2) // 2), str((y1 + y2) // 2)
+    out = adb("emu", "event", "mouse", x, y, "0", "1", check=False); time.sleep(.12); out += adb("emu", "event", "mouse", x, y, "0", "0", check=False)
+    print("  touchscreen answered:", out.split(), flush=True)
+def by_keyboard(n):
+    for _ in range(12):
+        adb("shell", "input", "keyevent", "61")  # Tab
+        if any(f.get("focused") == "true" and f.get("bounds") != "[0,0][0,0]" and any(n.get("text") == c.get("text") for c in f.iter("node")) for f in nodes()): break
+    adb("shell", "input", "keyevent", "66")  # Enter
 def find_in_picker(start_of_name):
-    """The picker's list can move while it loads, so a tap can miss. Every try is logged."""
-    for i in range(6):
-        for n in nodes():
-            if (n.get("text") or "").startswith(start_of_name) and press(n):
-                time.sleep(3)
-                if not any(t.startswith(start_of_name) for t in texts(nodes())): print(f"  file chosen after {i + 1} tries", flush=True); return
-                break
-        time.sleep(1)
+    """Android 11's picker ignores artificial taps on files, so other ways are tried too. The one that works is logged."""
+    for name, choose in (("artificial tap", press), ("touchscreen", touch), ("keyboard", by_keyboard), ("touchscreen again", touch)):
+        n = next((n for n in nodes() if (n.get("text") or "").startswith(start_of_name)), None)
+        if n is None: time.sleep(2); continue
+        choose(n); time.sleep(3)
+        if not any(t.startswith(start_of_name) for t in texts(nodes())): print(f"  file chosen by {name}", flush=True); return
+        print(f"  file not chosen by {name}", flush=True)
     fail(f"The file picker doesn't open: {start_of_name}")
 tap("Settings"); tap("Make a backup"); fill("Backup password", OWN)
 def box_top(label):
