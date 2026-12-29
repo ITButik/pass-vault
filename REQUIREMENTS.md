@@ -15,7 +15,8 @@ Version 1 is a new Android-only app for one person on one phone. It replaces an 
 | Biometrics | Android’s standard prompt, if set up on the phone. The phone decides how to check the user, normally by fingerprint, and the app acts on the result. The app never reads, stores or exports biometric data. |
 | Locks | Chosen per item, one lock per item. A Fingerprint item must also have a backup: master password or unique key |
 | Forgotten unique key | The item is lost. If the key was only the backup for a Fingerprint item, the fingerprint still opens it on this phone |
-| Forgotten master password | A recovery code restores access |
+| App name and ID | Pass Vault, `com.itbutik.passvault`. The ID is permanent |
+| Forgotten master password | A short recovery code, chosen by the user, restores access on this phone only |
 | Titles of locked items | Shown in the list, with an option to hide |
 | Item types | Login, Email, Banking, Card, UPI app, Wi-Fi, Secure note, plus the user’s own types |
 | PINs and CVVs | Can be stored, always optional |
@@ -30,7 +31,7 @@ The vault must be open before any item can be opened. The item’s own lock is t
 | --- | --- | --- | --- |
 | Standard | Tap it | Not applicable | Wi-Fi, everyday logins |
 | Fingerprint | Scan a fingerprint every time | Use the item’s backup: master password or unique key | Email, UPI apps |
-| Master password | Type the master password every time | Use the recovery code to set a new master password | Banking |
+| Master password | Type the master password every time | Use the recovery code on this phone to set a new master password | Banking |
 | Unique key | Type the key set for this item only | The item can’t be recovered | The most sensitive items |
 
 | ID | Rule |
@@ -73,6 +74,7 @@ Each type opens a form with only the fields it needs. Title is always required. 
 | T7 | The user can create their own type with a name, an icon and a list of fields. |
 | T8 | Custom types can be edited or deleted. Existing items keep all their fields and data. |
 | T9 | Built-in types can’t be changed or deleted, but can be copied as a starting point for a custom type. |
+| T10 | In a form, required fields come first, then the most used ones. Less-used fields sit behind a More fields button, which opens by itself when one of them is filled. |
 
 ## Functional requirements
 
@@ -83,14 +85,14 @@ Everything in this section is required for version 1.
 | ID | Requirement |
 | --- | --- |
 | F1 | On first launch, the user creates a master password of at least 12 characters, typed twice, with a strength indicator. |
-| F2 | The app then shows a recovery code once and asks the user to type back two parts of it to confirm it was written down. |
+| F2 | The user then chooses a recovery code of at least 4 letters or numbers, typed twice. Easy codes such as 1234 or 0000 are refused. The app warns that anyone with this phone and this code can open the vault. |
 | F3 | The user can turn on fingerprint unlock for the app during setup or later in Settings. |
 | F4 | The master password is asked for instead of a fingerprint after the phone restarts and at least every 7 days, so it isn’t forgotten. |
 | F5 | The app locks after 1 minute in the background. The user can choose immediately, 1, 5 or 15 minutes. It also locks when the screen turns off. |
 | F6 | A Lock now button is on the main screen. |
 | F7 | The user can change the master password by typing the current one. All items and locks stay as they are. |
-| F8 | With the recovery code, the user sets a new master password and receives a new code. The old code stops working in the app. |
-| F9 | The user can replace the recovery code at any time by typing the master password. |
+| F8 | With the recovery code, the user sets a new master password. The code stays the same until the user changes it. |
+| F9 | The user can change the recovery code at any time by typing the master password. The old code then stops working. |
 
 ### Using items
 
@@ -109,7 +111,7 @@ Everything in this section is required for version 1.
 | --- | --- |
 | F16 | The user can create one encrypted backup file and choose where to save it. By default the app asks for a new backup password every time, typed twice, with at least 12 characters. The user can choose to use the master password instead. The master password is always typed first to approve the backup. |
 | F17 | The app shows the date of the last backup and says that a lost phone without a backup means lost data. |
-| F18 | A backup made with a backup password opens only with that password. If it is forgotten, that file is useless. A backup made with the master password opens with the master password or recovery code from the day it was made. The backup screen explains this. |
+| F18 | A backup made with a backup password opens only with that password. If it is forgotten, that file is useless. A backup made with the master password opens only with the master password from the day it was made. The recovery code never opens a backup. The backup screen explains this. |
 | F19 | Restoring replaces everything in the vault. The app shows the backup’s date and item count, and asks for confirmation first. The restored vault uses this phone’s current master password and recovery code. |
 | F20 | A failed or cancelled restore leaves the existing vault unchanged. |
 | F21 | After a restore, Fingerprint items open with their backup until fingerprint is turned on again, as in L6. Unique key items still need their own keys. |
@@ -134,7 +136,7 @@ flowchart LR
 | S1 | Every item has its own random 256-bit key that encrypts its contents. The item’s lock decides which key protects that item key. |
 | S2 | The vault key, fingerprint keys and master-lock key are each random and 256-bit. They are stored only in encrypted form. |
 | S3 | The master password protects the vault key and the master-lock key. The master-lock key also protects a second copy of the fingerprint key used by items whose backup is the master password. |
-| S4 | The recovery code protects separate copies of the vault key and the master-lock key. It has at least 128 bits of randomness. |
+| S4 | The recovery code protects separate copies of the vault key and the master-lock key. Because the code is short, those copies are also encrypted with a key held in this phone’s secure hardware, so the code can’t be guessed from a copied vault file. They are never included in a backup. |
 | S5 | A unique key item is protected by both its unique key and the vault key. No other copy of its item key exists. A Fingerprint item with a unique key backup has one more copy, behind a separate fingerprint key that the master password and recovery code can’t open. |
 | S6 | Typed passwords and keys go through Argon2id with their own random salt, 64 MiB of memory, 3 iterations and 4 threads. This is the second recommended option in [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106). |
 | S7 | The master password, recovery code and unique keys are never stored or logged. |
@@ -166,7 +168,7 @@ flowchart LR
 | ID | Requirement |
 | --- | --- |
 | S16 | Locking the app or closing an item clears its keys and readable data from memory, as far as Android allows. |
-| S17 | After 5 wrong attempts, the app makes the user wait 30 seconds, doubling each time up to 1 hour. Restarting the app or phone doesn’t reset the wait. Unique keys are counted per item. The vault is never erased. |
+| S17 | After 5 wrong attempts, the app makes the user wait 30 seconds, doubling each time up to 1 hour. Restarting the app or phone doesn’t reset the wait. Unique keys are counted per item. After 10 wrong recovery codes in total, the recovery code stops working until the master password is typed. The vault is never erased. |
 | S18 | Screenshots, screen recording and the recent-apps preview are blocked throughout the app. |
 | S19 | Secret fields turn off keyboard learning and suggestions. Copied secrets are marked sensitive so Android hides the preview where supported. |
 | S20 | Taps are ignored when another app draws over the screen. |
@@ -179,6 +181,8 @@ flowchart LR
 - Malware that already controls the phone while the vault is open.
 - Someone who knows the master password, except for items that use a unique key as lock or backup.
 - A weak password or unique key guessed from a copied backup file. Argon2id slows guessing but can’t stop it.
+- Someone who has this phone and knows or guesses the short recovery code, except for items that use a unique key as lock or backup.
+- Losing the phone and forgetting the password of the latest backup. The recovery code works only on the original phone.
 - An old backup file, which still opens with the password it was made with.
 
 ## Screens and ease of use
@@ -194,7 +198,7 @@ The app has one main screen, the item list. Everything else is at most two taps 
 | Add or edit item | The type’s fields, Add field, lock choice, Hide title |
 | Item lock prompt | Fingerprint, master password or unique key, depending on the item |
 | Item details | Fields with reveal and copy buttons, Edit, Delete |
-| Settings | Fingerprint, auto-lock time, change master password, new recovery code, custom types, backup, restore, delete everything |
+| Settings | Fingerprint, auto-lock time, change master password, change recovery code, custom types, backup, restore, delete everything |
 
 | ID | Ease-of-use requirement |
 | --- | --- |
@@ -220,7 +224,7 @@ Someone who copies the vault file can see how many items there are, their dates 
 | Custom type | Name, icon, field names and kinds | Vault key |
 | Settings | Auto-lock time, fingerprint on or off, last backup date, wrong-attempt counters | Not encrypted |
 
-The backup file holds all these records except the fingerprint keys tied to the phone and the wrong-attempt counters. The whole file is encrypted, so only its format version, Argon2id settings and salts are readable. When a backup password is used, the copies of keys for the master password and recovery code are left out.
+The backup file holds all these records except the fingerprint keys tied to the phone, the recovery code’s copies of the keys and the wrong-attempt counters. The whole file is encrypted, so only its format version, Argon2id settings and salts are readable. When a backup password is used, the copies of keys for the master password are left out too.
 
 ## Technology and quality
 
@@ -276,7 +280,10 @@ Version 1 is ready when these checks pass on a real phone with a fingerprint sen
 **Passwords and recovery**
 
 - [ ] After a master password change, every item still opens with its own lock (F7)
-- [ ] The recovery code sets a new master password, and the used code then fails (F8)
+- [ ] The recovery code sets a new master password on this phone (F8)
+- [ ] After the recovery code is changed, the old code fails (F9)
+- [ ] After 10 wrong recovery codes, the correct code is refused until the master password is typed (S17)
+- [ ] A vault file copied to another phone can’t be opened with the recovery code (S4)
 - [ ] Waiting times after wrong attempts survive an app restart and a phone restart (S17)
 
 **Data**
@@ -286,7 +293,8 @@ Version 1 is ready when these checks pass on a real phone with a fingerprint sen
 - [ ] A backup restored on a second phone contains every item, and each opens as described in F21
 - [ ] A damaged backup file is refused and the vault is unchanged (F20)
 - [ ] Force-closing the app during a save leaves a vault that opens (Q2)
-- [ ] A backup made with a backup password can’t be opened with the master password or recovery code (F18)
+- [ ] A backup made with a backup password can’t be opened with the master password (F18)
+- [ ] The recovery code opens no backup file (F18)
 - [ ] A backup made with the master password still opens with that password after the master password is changed (F18)
 
 **Everyday use**
