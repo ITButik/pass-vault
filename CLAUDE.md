@@ -48,4 +48,4 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 
 ## Commands
 `./gradlew :core:test :storage:testDebugUnitTest :app:testStagingDebugUnitTest` runs all tests; pictures of the screens go to `app/build/shots`.
-`tools/try_app.py <apk>` tries the finished APK on a connected emulator; the cloud build runs it on Android 11 and 15.
+`tools/try_app.py <apk>` tries the finished APK on a connected emulator; the cloud build runs it on Android 11, 15 and 16 (the owner's phone runs 16).
