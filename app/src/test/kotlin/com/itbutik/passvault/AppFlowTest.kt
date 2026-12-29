@@ -328,6 +328,17 @@ class AppFlowTest {
         type("Type DELETE to confirm", "DELETE"); tap("Delete everything"); assertEquals(Screen.WELCOME, screen); see("Everything was deleted"); assertFalse(vault.exists); assertFalse(vault.isUnlocked); assertNull(model.ui.value.items); assertTrue(store.rows.isEmpty())
     }
 
+    /** The room left on a phone while its keyboard is open: a swipe must reach the second password box, and it must stay there. */
+    @Test fun secondBackupBoxIsReachableAboveTheKeyboard() {
+        RuntimeEnvironment.setQualifiers("+w392dp-h540dp"); samples(); openVault(); tap("Settings"); tap("Make a backup"); type("Backup password", own); rule.waitForIdle()
+        val box = rule.onNodeWithContentDescription("Type it again")
+        rule.onRoot().performTouchInput { swipe(center.copy(y = height * .7f), center.copy(y = height * .3f), 300) }; rule.waitForIdle()
+        rule.onRoot().performTouchInput { swipe(center.copy(y = height * .7f), center.copy(y = height * .3f), 300) }; rule.waitForIdle()
+        shot("78-keyboard-space"); box.assertIsDisplayed(); val b = box.getBoundsInRoot(); val footer = rule.onNodeWithText("Continue").getBoundsInRoot()
+        assertTrue("$b is under the footer $footer", b.bottom <= footer.top)
+        rule.mainClock.advanceTimeBy(3000); assertEquals("stays where it was scrolled", b.top, box.getBoundsInRoot().top)
+    }
+
     @Test fun dataScreensInDarkMode() {
         RuntimeEnvironment.setQualifiers("+night"); samples(); openVault(); tap("Settings"); shot("76a-dark-settings"); tap("Make a backup"); shot("76b-dark-backup"); val f = backup(); tap("Done"); tap("Your own types"); shot("76c-dark-types"); tap("New type"); shot("76d-dark-type"); back(); back()
         tap("Restore a backup"); shot("76e-dark-restore"); pick(f); type("Backup password", own); tap("Open backup"); shot("76f-dark-replace"); back(); back(); tap("Delete everything"); shot("76g-dark-delete")

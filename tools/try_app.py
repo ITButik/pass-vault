@@ -69,8 +69,9 @@ def tap(text, field=False):
         adb("shell", "input", "swipe", "500", str(1300 - top), "500", str(900 - top), "300"); time.sleep(.5)
     fail(f"Couldn't tap: {text}")
 
+def keyboard_open(): return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
 def hide_keyboard():
-    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"): adb("shell", "input", "keyevent", "111"); time.sleep(.7)
+    if keyboard_open(): adb("shell", "input", "keyevent", "111"); time.sleep(.7)
 
 def fill(label, text):
     """Slow emulators can lose typed characters, so the box is checked. Every retype is logged, in case the app is at fault."""
@@ -130,6 +131,8 @@ tap("Lock now"); fill("Master password", PW2); tap("Unlock"); see(ITEM); open_lo
 def tap_any(*names):
     """Android's file picker differs between versions, so several names are accepted."""
     for _ in range(8):
+        # The keyboard can cover the picker's Save button, which then has no size. Back closes the keyboard first.
+        if keyboard_open(): print("  keyboard open over the file picker", flush=True); adb("shell", "input", "keyevent", "4"); time.sleep(1)
         for n in nodes():
             if any(x.lower() == t.lower() for t in (n.get("text") or "", n.get("content-desc") or "") for x in names) and press(n): return
         time.sleep(1)
@@ -140,7 +143,20 @@ def find_in_picker(start_of_name):
             if (n.get("text") or "").startswith(start_of_name) and press(n): return
         time.sleep(1)
     fail(f"The file picker doesn't show: {start_of_name}")
-tap("Settings"); tap("Make a backup"); fill("Backup password", OWN); fill("Type it again", OWN); tap("Continue")
+tap("Settings"); tap("Make a backup"); fill("Backup password", OWN)
+def box_top(label):
+    for n in nodes():
+        if n.get("content-desc") == label:
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+            if y2 - y1 > 60: return y1
+tap("Backup password", True); time.sleep(2); print("  keyboard open:", keyboard_open(), flush=True)
+for i in range(6):
+    print(f"  after {i} swipes: first box {box_top('Backup password')}, second box {box_top('Type it again')}", flush=True)
+    if box_top("Type it again"): break
+    adb("shell", "input", "swipe", "500", "900", "500", "500", "600"); time.sleep(1.5)
+else: fail("The second password box can't be reached above the keyboard")
+step(f"second password box reached above the keyboard after {i} swipes")
+fill("Type it again", OWN); tap("Continue")
 see("Approve this backup"); fill("Master password", PW2); tap("Choose where to save"); time.sleep(4); hide_keyboard(); tap_any("Save"); see("1 item saved and checked"); tap("Done"); see("Last backup: today"); step("backup saved with Android's file picker")
 found = adb("shell", "find /sdcard/ -name 'PassVault-*.pvb' 2>/dev/null", check=False).split()
 if not found: fail("The backup file isn't on the phone")
