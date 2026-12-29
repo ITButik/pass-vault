@@ -1,0 +1,198 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "d8f430fb5ffb3b89c53a96ec988898af",
+    "entities": [
+      {
+        "tableName": "header",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `formatVersion` INTEGER NOT NULL, `fingerprintVaultKey` BLOB, `master_memoryKiB` INTEGER NOT NULL, `master_iterations` INTEGER NOT NULL, `master_threads` INTEGER NOT NULL, `master_salt` BLOB NOT NULL, `master_vaultKey` BLOB NOT NULL, `master_masterLockKey` BLOB NOT NULL, `recovery_memoryKiB` INTEGER NOT NULL, `recovery_iterations` INTEGER NOT NULL, `recovery_threads` INTEGER NOT NULL, `recovery_salt` BLOB NOT NULL, `recovery_vaultKey` BLOB NOT NULL, `recovery_masterLockKey` BLOB NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "formatVersion",
+            "columnName": "formatVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fingerprintVaultKey",
+            "columnName": "fingerprintVaultKey",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "master.memoryKiB",
+            "columnName": "master_memoryKiB",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "master.iterations",
+            "columnName": "master_iterations",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "master.threads",
+            "columnName": "master_threads",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "master.salt",
+            "columnName": "master_salt",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "master.vaultKey",
+            "columnName": "master_vaultKey",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "master.masterLockKey",
+            "columnName": "master_masterLockKey",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recovery.memoryKiB",
+            "columnName": "recovery_memoryKiB",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recovery.iterations",
+            "columnName": "recovery_iterations",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recovery.threads",
+            "columnName": "recovery_threads",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recovery.salt",
+            "columnName": "recovery_salt",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recovery.vaultKey",
+            "columnName": "recovery_vaultKey",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recovery.masterLockKey",
+            "columnName": "recovery_masterLockKey",
+            "affinity": "BLOB",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `autoLockMs` INTEGER NOT NULL, `masterTypedAt` INTEGER NOT NULL, `masterTypedBoot` INTEGER NOT NULL, `master_failures` INTEGER NOT NULL, `master_waitMs` INTEGER NOT NULL, `master_startedAt` INTEGER NOT NULL, `master_boot` INTEGER NOT NULL, `recovery_failures` INTEGER NOT NULL, `recovery_waitMs` INTEGER NOT NULL, `recovery_startedAt` INTEGER NOT NULL, `recovery_boot` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "autoLockMs",
+            "columnName": "autoLockMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "masterTypedAt",
+            "columnName": "masterTypedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "masterTypedBoot",
+            "columnName": "masterTypedBoot",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "master.failures",
+            "columnName": "master_failures",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "master.waitMs",
+            "columnName": "master_waitMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "master.startedAt",
+            "columnName": "master_startedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "master.boot",
+            "columnName": "master_boot",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recovery.failures",
+            "columnName": "recovery_failures",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recovery.waitMs",
+            "columnName": "recovery_waitMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recovery.startedAt",
+            "columnName": "recovery_startedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recovery.boot",
+            "columnName": "recovery_boot",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd8f430fb5ffb3b89c53a96ec988898af')"
+    ]
+  }
+}

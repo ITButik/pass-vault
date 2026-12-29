@@ -1,0 +1,72 @@
+"""Uses the finished APK the way a person would, on a connected emulator: real encryption, storage and secure keys."""
+import re, subprocess, sys, time, xml.etree.ElementTree as ET
+
+APP = "com.itbutik.passvault.test"
+PW, PW2, CODE = "mangoRiver42x", "teacupViolin9", "k7m2"
+
+def adb(*a, check=True):
+    return subprocess.run(["adb", *a], capture_output=True, text=True, check=check, timeout=90).stdout
+
+def nodes():
+    for _ in range(5):
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+        try: return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml", check=False)).iter("node"))
+        except ET.ParseError: time.sleep(1)
+    return []
+
+def texts(ns): return [t for n in ns for t in (n.get("text"), n.get("content-desc")) if t]
+
+def fail(msg):
+    crash = [l for l in adb("logcat", "-d", "-b", "crash", check=False).splitlines() if l.strip()][:14]
+    print(f"::error::{msg} | On screen: {texts(nodes())} | Crash: {' / '.join(crash) or 'none'}")
+    sys.exit(1)
+
+def see(text, seconds=25):
+    end = time.time() + seconds
+    while time.time() < end:
+        ns = nodes()
+        if any(text in t for t in texts(ns)): return ns
+    fail(f"Expected to see: {text}")
+
+def tap(text, field=False):
+    for _ in range(6):
+        for n in nodes():
+            hit = text in (n.get("text"), n.get("content-desc")) and (not field or n.get("class", "").endswith("EditText"))
+            if hit:
+                x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+                if y2 > y1:
+                    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(.7); return
+        adb("shell", "input", "swipe", "500", "1300", "500", "900", "300"); time.sleep(.5)
+    fail(f"Couldn't tap: {text}")
+
+def hide_keyboard():
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"): adb("shell", "input", "keyevent", "111"); time.sleep(.7)
+
+def fill(label, text): tap(label, True); adb("shell", "input", "text", text); time.sleep(.4); hide_keyboard()
+def start(): adb("shell", "am", "start", "-W", "-n", f"{APP}/com.itbutik.passvault.MainActivity")
+def step(t): print("ok:", t, flush=True)
+
+adb("install", "-r", sys.argv[1]); adb("logcat", "-c", check=False); start()
+see("Get started"); step("first launch")
+if "SECURE" not in adb("shell", "dumpsys", "window", "windows"): fail("Screenshots are not blocked")
+step("screenshots blocked")
+tap("Get started"); fill("Master password", PW); fill("Type it again", PW); tap("Continue")
+fill("Recovery code", CODE); fill("Type the code again", CODE); tap("Continue")
+see("No fingerprint is set up"); step("vault created"); tap("Continue"); see("Your vault is open")
+
+adb("shell", "am", "force-stop", APP); start(); see("Unlock your vault"); step("locked after closing the app")
+fill("Master password", "wrongwrong11"); tap("Unlock"); see("4 tries left"); step("wrong password refused")
+fill("Master password", PW)  # added after the wrong one, so still wrong
+tap("Unlock"); see("3 tries left")
+adb("shell", "am", "force-stop", APP); start(); see("Unlock your vault")
+fill("Master password", PW); t = time.time(); tap("Unlock"); see("Your vault is open"); step(f"unlocked ({time.time()-t:.1f} s including test overhead)")
+
+adb("shell", "input", "keyevent", "26"); time.sleep(3); adb("shell", "input", "keyevent", "224"); adb("shell", "wm", "dismiss-keyguard"); start()
+see("Unlock your vault"); step("locked when the screen turned off")
+tap("Forgot it? Use recovery code"); fill("Recovery code", CODE); tap("Continue"); see("Your code is correct")
+fill("New master password", PW2); fill("Type it again", PW2); tap("Continue"); see("Your vault is open"); step("recovery code set a new master password")
+tap("Lock now"); fill("Master password", PW2); tap("Unlock"); see("Your vault is open"); step("new password works")
+if adb("logcat", "-d", "-b", "crash", check=False).strip(): fail("The app crashed")
+log = adb("logcat", "-d", check=False)
+if any(s in log for s in (PW, PW2)): fail("A password was written to the phone's log")
+step("nothing private in the log")

@@ -16,6 +16,7 @@ Version 1 is a new Android-only app for one person on one phone. It replaces an 
 | Locks | Chosen per item, one lock per item. A Fingerprint item must also have a backup: master password or unique key |
 | Forgotten unique key | The item is lost. If the key was only the backup for a Fingerprint item, the fingerprint still opens it on this phone |
 | App name and ID | Pass Vault, `com.itbutik.passvault`. The ID is permanent |
+| Look | Frosted glass in the Dusk colours, light and dark, as in `docs/prototype` |
 | Forgotten master password | A short recovery code, chosen by the user, restores access on this phone only |
 | Titles of locked items | Shown in the list, with an option to hide |
 | Item types | Login, Email, Banking, Card, UPI app, Wi-Fi, Secure note, plus the user’s own types |

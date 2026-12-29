@@ -1,0 +1,13 @@
+.gradle/
+build/
+.kotlin/
+local.properties
+.idea/
+*.iml
+# Never commit signing keys or passwords
+*.keystore
+*.jks
+*.p12
+keystore*.txt
+.env
+.env.*

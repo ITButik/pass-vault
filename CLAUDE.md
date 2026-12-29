@@ -1,0 +1,51 @@
+# Pass Vault: project brief
+
+An offline Android password vault. One master password opens the app, and each item can have its own extra lock.
+
+## Which document wins
+1. `REQUIREMENTS.md` is the specification. Rule IDs (S4, F18…) are used in code comments and tests.
+2. `docs/prototype/index.html` is the approved design (Dusk colours). Match it.
+3. `playbook/` gives the working process only. It was written for ad-supported games: ignore `ADS.md`, coins, rewards, notifications, Capacitor and the CSS theme. **This app has no ads, analytics or internet permission.**
+
+## About the owner
+The owner doesn't write code and tests only by installing the APK on an Android phone.
+- Explain changes in plain words, with a short test checklist for each build.
+- Show visible design changes first and build them only after approval.
+- Keep a list of the owner's open decisions and tasks, and repeat it until each is done.
+
+## Fixed facts
+- Name: Pass Vault. App ID: `com.itbutik.passvault`, **never change it**. Test builds use `com.itbutik.passvault.test` and install beside the real app.
+- Work on `develop`. Merge to `main` only when the owner says so.
+- Never commit keys or passwords. Test signing uses the secrets `ANDROID_TEST_KEYSTORE_BASE64` and `ANDROID_TEST_KEYSTORE_PASSWORD`.
+- Made-up data only until someone other than the developer has reviewed the security code (Q5).
+
+## Code
+| Module | Holds |
+|---|---|
+| `core` | Encryption and vault rules. Plain Kotlin, no Android, fully unit-tested |
+| `storage` | Room database holding only encrypted records and plain settings |
+| `app` | Screens (Compose foundation, no Material), secure hardware keys, fingerprint |
+
+- All encryption goes through `core/Crypto.kt`. Don't call ciphers elsewhere, except the hardware keys in `app/device/Phone.kt`.
+- Panels are drawn inside the main window, not as Android dialogs, so the screenshot block covers them.
+- Glass is drawn from the known backdrop (`ui/Glass.kt`), so it needs no live blur and works on Android 11.
+- Any change to a Room table needs a version bump, a migration and a test that old data still opens.
+- Exact library versions only, in `gradle/libs.versions.toml`.
+
+## Design decisions beyond the requirements
+- Restore (F19): the phone keeps its own vault and master-lock keys, and restored items are locked again with them. So a unique key item is encrypted by its unique key first and the vault key second: the outer layer can be replaced without the unique key.
+- Argon2id uses Bouncy Castle, because libsodium doesn't support 4 threads.
+- A wrong attempt is saved before the password is checked, so closing the app gives no free tries. After a phone restart the wait starts again in full.
+- Leaving a form open in the background keeps unsaved text until the vault locks.
+- Saving an item with the Master password lock asks for the master password.
+
+## Phases
+1. **Foundation** (built, being tested): encryption, setup, unlock, recovery code, fingerprint unlock, build pipeline
+2. **Items:** all built-in types, list, search, add, edit, copy, Standard lock, hidden titles
+3. **Locks:** Fingerprint, Master password and Unique key locks, waits per item
+4. **Backup and extras:** backup, restore, custom types, delete everything
+5. **Release:** accessibility, 1,000 items, acceptance tests, security review, Play preparation
+
+## Commands
+`./gradlew :core:test :storage:testDebugUnitTest :app:testStagingDebugUnitTest` runs all tests; pictures of the screens go to `app/build/shots`.
+`tools/try_app.py <apk>` tries the finished APK on a connected emulator; the cloud build runs it on Android 11 and 15.
