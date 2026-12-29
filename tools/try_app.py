@@ -5,7 +5,11 @@ APP = "com.itbutik.passvault.test"
 PW, PW2, CODE = "mangoRiver42x", "teacupViolin9", "k7m2"
 
 def adb(*a, check=True):
-    return subprocess.run(["adb", *a], capture_output=True, text=True, check=check, timeout=90).stdout
+    try: return subprocess.run(["adb", *a], capture_output=True, text=True, check=check, timeout=60).stdout
+    except subprocess.TimeoutExpired:
+        if check: raise
+        print(f"no answer after 60 s: adb {' '.join(a)[:80]}", flush=True)
+        return ""
 
 def nodes():
     for _ in range(5):
@@ -16,7 +20,16 @@ def nodes():
 
 def texts(ns): return [t for n in ns for t in (n.get("text"), n.get("content-desc")) if t]
 
+def diagnose():
+    """Shows whether the app or the whole emulator is stuck."""
+    for title, cmd in (("Emulator process", "ps -o pid,stat,pcpu,rss,etime,args -C qemu-system-x86_64-headless | cut -c1-150; free -m; tail -15 emulator.log"),
+                       ("Phone memory", "timeout 20 adb shell 'head -5 /proc/meminfo; cat /proc/loadavg'"),
+                       ("App and system log", f"timeout 30 adb logcat -d -t 1500 | grep -iE 'passvault|keystore|keymint|ANR|lowmemory|lmkd|watchdog|FATAL' | tail -60")):
+        out = subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout
+        print(f"--- {title}\n{out or 'no answer'}", flush=True)
+
 def fail(msg):
+    diagnose()
     crash = [l for l in adb("logcat", "-d", "-b", "crash", check=False).splitlines() if l.strip()][:14]
     for n in nodes(): print({k: n.get(k) for k in ("class", "text", "content-desc", "bounds", "password")})
     print(f"::error::{msg} | On screen: {texts(nodes())} | Crash: {' / '.join(crash) or 'none'}")
