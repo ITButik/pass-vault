@@ -77,7 +77,7 @@ def hide_keyboard():
 def fill(label, text):
     """Slow emulators can lose typed characters, so the box is checked. Every retype is logged, in case the app is at fault."""
     for attempt in range(3):
-        tap(label, True); adb("shell", "input", "text", text); time.sleep(.4); hide_keyboard()
+        tap(label, True); adb("shell", "input", "text", text.replace(" ", "%s")); time.sleep(.4)  # Android splits at plain spaces; hide_keyboard()
         # Password boxes give out only dots.
         if any(text in (n.get("text") or "") or (n.get("password") == "true" and "•" * len(text) in (n.get("text") or "")) for n in nodes()): print("  filled:", label, flush=True); return
         print(f"::warning::Typing into {label} was incomplete, try {attempt + 1}", flush=True)
@@ -86,16 +86,19 @@ def fill(label, text):
 def start(): adb("shell", "am", "start", "-W", "-n", f"{APP}/com.itbutik.passvault.MainActivity")
 def step(t): print("ok:", t, flush=True)
 
-def tap_start(text, times=1):
+def tap_start(text):
     """Taps something by how its text begins."""
     for _ in range(8):
         for n in nodes():
             if (n.get("text") or "").startswith(text) and int(re.findall(r"\d+", n.get("bounds"))[3]) > 0:
                 x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-                adb("shell", " ; ".join([f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}"] * times)); time.sleep(1); return
+                adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(.5); return
         adb("shell", "input", "swipe", "500", "1300", "500", "900", "300"); time.sleep(.5)
     fail(f"Couldn't tap: {text}")
 
+def back():
+    """Like a person: the first Back closes an open keyboard, the next one closes the panel or page."""
+    print("  keyboard open before Back:", keyboard_open(), flush=True); hide_keyboard(); adb("shell", "input", "keyevent", "4"); time.sleep(.7)
 def stop(): adb("shell", "am", "force-stop", APP)
 def set_up():
     tap("Get started"); fill("Master password", PW); fill("Type it again", PW); tap("Continue")

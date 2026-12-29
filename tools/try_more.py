@@ -5,7 +5,13 @@ adb("install", "-r", sys.argv[1]); adb("install", "-r", sys.argv[2]); adb("logca
 ANDROID = int(adb("shell", "getprop", "ro.build.version.sdk"))
 
 # Q2: closing the app by force in the middle of saves must leave a vault that opens, with no damaged item.
-def test_tools(): tap("Settings"); see("Unlocking"); tap_start("Pass Vault 0", 7); see("Test tools")
+def test_tools():
+    tap("Settings"); see("Unlocking")
+    # A slow emulator can lose a tap, so this looks after each one from the seventh on.
+    for i in range(12):
+        tap_start("Pass Vault 0")
+        if i >= 6 and "Test tools" in texts(nodes()): return
+    fail("Test tools didn't open")
 for seconds in (1.0, 2.3):
     test_tools(); tap("Add 1,000 sample items"); time.sleep(seconds); stop(); start(); unlock(); see("Sample 0001")
     fill("Search titles", "Damaged"); see("No titles match"); step(f"vault opens after a forced close {seconds} s into saving, and no item is damaged"); tap("Clear search"); hide_keyboard()
@@ -20,7 +26,9 @@ stop(); start(); unlock(); see("Sample 0001"); fill("Search titles", "Sample 099
 
 # S17: restarting the app or the phone must not end a wait.
 tap("Clear search"); hide_keyboard(); tap("Lock now"); fill("Master password", "wrongwrong11")
-for _ in range(5): tap("Unlock"); time.sleep(3)
+for _ in range(8):
+    if any("Too many wrong tries" in t for t in texts(nodes())): break
+    tap("Unlock"); time.sleep(2)
 see("Too many wrong tries"); stop(); start(); see("Too many wrong tries"); step("the wait survives an app restart")
 adb("reboot", check=False); time.sleep(15); adb("wait-for-device", check=False)
 for _ in range(90):
