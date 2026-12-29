@@ -81,8 +81,31 @@ class RoomVaultStoreTest {
         assertEquals(content, again.openWithMaster(m, "mango river 42".toCharArray()).value!!.content)
     }
 
+    /** F19, F20 and Q2, with the real database. */
+    @Test fun restoreReplacesEverythingOrNothing() = background {
+        fun phone(name: String, master: String) = RoomVaultStore.open(context, name).let { it.load(); it to Vault(it, phone, clock, KdfParams(64, 1, 1)).apply { create(master.toCharArray(), "k7m2".toCharArray()) } }
+        val note = ItemContent("Zebrafish", "note", "Secure note", "note", listOf(Field("Note text", FieldKind.LONG_SECRET, "row two")))
+        val (s1, v1) = phone("one.db", "mango river 42"); val i1 = Items(v1, s1)
+        repeat(3) { i1.save(null, note.copy(title = "Item $it")) }; Types(v1, s1).save(null, "Vehicle", "car", listOf(FieldSpec("Plate")))
+        val file = Backups(v1, i1, s1, s1, s1) { 777 }.make("mango river 42".toCharArray(), "paper boat 1234".toCharArray()).value!!
+
+        val (s2, v2) = phone("two.db", "teacup violin 9"); val i2 = Items(v2, s2); i2.save(null, note); val b2 = Backups(v2, i2, s2, s2, s2)
+        // The swap fails halfway, after the items were already replaced.
+        val open = b2.open(file.bytes, "paper boat 1234".toCharArray())
+        context.openOrCreateDatabase("two.db", 0, null).use { it.execSQL("CREATE TRIGGER stop BEFORE INSERT ON types BEGIN SELECT RAISE(ABORT, 'power cut'); END") }
+        assertThrows(Exception::class.java) { b2.restore(open, "teacup violin 9".toCharArray()) }
+        assertEquals(listOf("Zebrafish"), i2.list().map { it.title }); assertEquals(0, s2.state().lastBackupAt)
+        context.openOrCreateDatabase("two.db", 0, null).use { it.execSQL("DROP TRIGGER stop") }
+        assertEquals(Attempt.Success, b2.restore(open, "teacup violin 9".toCharArray()))
+
+        val again = RoomVaultStore.open(context, "two.db"); again.load(); val v = Vault(again, phone, clock, KdfParams(64, 1, 1))
+        assertEquals(Attempt.Success, v.unlock("teacup violin 9".toCharArray())); assertEquals(listOf("Item 0", "Item 1", "Item 2"), Items(v, again).list().map { it.title })
+        assertEquals("Vehicle", Types(v, again).list().single().name); assertEquals(777, again.state().lastBackupAt)
+        again.eraseAll(); assertFalse(v.exists); assertTrue(again.heads().isEmpty()); assertTrue(again.types().isEmpty())
+    }
+
     /** Vaults and items made by earlier builds still open after an update. */
-    @Test fun olderVaultsStillOpen() = background { for (version in 1..2) older(version) }
+    @Test fun olderVaultsStillOpen() = background { for (version in 1..3) older(version) }
 
     private fun older(version: Int) {
         val made = RoomVaultStore.open(context, "new$version.db"); made.load()
@@ -107,6 +130,6 @@ class RoomVaultStoreTest {
         assertEquals(Attempt.Success, v.unlock("mango river 42".toCharArray()))
         val items = Items(v, store)
         if (version == 1) assertTrue(items.list().isEmpty()) else assertEquals(content, items.open(id)!!.content)
-        items.save(null, content, lock = NewLock.unique(items.uniqueKey("quiet lantern 5".toCharArray()))); assertEquals(version, items.list().size)
+        items.save(null, content, lock = NewLock.unique(items.uniqueKey("quiet lantern 5".toCharArray()))); assertEquals(if (version == 1) 1 else 2, items.list().size)
     }
 }

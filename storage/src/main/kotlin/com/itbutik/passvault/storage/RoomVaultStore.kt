@@ -13,7 +13,11 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import com.itbutik.passvault.core.Attempts
+import com.itbutik.passvault.core.BackupStore
+import com.itbutik.passvault.core.TypeRecord
+import com.itbutik.passvault.core.TypeStore
 import com.itbutik.passvault.core.ItemHead
 import com.itbutik.passvault.core.ItemRecord
 import com.itbutik.passvault.core.ItemStore
@@ -52,6 +56,7 @@ class StateRow(
     @Embedded(prefix = "master_") val master: AttemptsRow,
     @Embedded(prefix = "recovery_") val recovery: AttemptsRow,
     val autoLockMs: Long, val masterTypedAt: Long, val masterTypedBoot: Int,
+    @ColumnInfo(defaultValue = "0") val lastBackupAt: Long,
 )
 
 /** One row per item, replaced in a single step (Q2). Everything readable is listed in "Data stored on the phone". */
@@ -68,6 +73,11 @@ class ItemRow(
     @ColumnInfo(defaultValue = "0") val failures: Int, @ColumnInfo(defaultValue = "0") val waitMs: Long,
     @ColumnInfo(defaultValue = "0") val waitFrom: Long, @ColumnInfo(defaultValue = "0") val waitBoot: Int,
 )
+
+/** The user's own item types, encrypted with the vault key. */
+@Entity(tableName = "types")
+class TypeRow(@PrimaryKey val id: String, @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val sealed: ByteArray)
+
 class HeadRow(val id: String, val lock: String, val summary: ByteArray)
 
 @Dao
@@ -80,14 +90,24 @@ interface VaultDao {
     @Query("SELECT * FROM items WHERE id = :id") fun item(id: String): ItemRow?
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(row: ItemRow)
     @Query("DELETE FROM items WHERE id = :id") fun deleteItem(id: String)
+    @Query("SELECT * FROM types") fun types(): List<TypeRow>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(row: TypeRow)
+    @Query("DELETE FROM types WHERE id = :id") fun deleteType(id: String)
+    @Query("DELETE FROM items") fun deleteItems()
+    @Query("DELETE FROM types") fun deleteTypes()
+
+    @Transaction
+    fun replaceAll(header: HeaderRow, state: StateRow, items: List<ItemRow>, types: List<TypeRow>) {
+        deleteItems(); deleteTypes(); items.forEach { save(it) }; types.forEach { save(it) }; save(header); save(state)
+    }
 }
 
-/** Version 2 added the items table. Version 3 added item locks. */
-@Database(entities = [HeaderRow::class, StateRow::class, ItemRow::class], version = 3, autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3)])
+/** Version 2 added the items table. Version 3 added item locks. Version 4 added own types and the last backup date. */
+@Database(entities = [HeaderRow::class, StateRow::class, ItemRow::class, TypeRow::class], version = 4, autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4)])
 abstract class VaultDb : RoomDatabase() { abstract fun dao(): VaultDao }
 
 /** Keeps the last saved values in memory, so reading them never touches the disk after [load]. */
-class RoomVaultStore(private val db: VaultDb) : VaultStore, ItemStore {
+class RoomVaultStore(private val db: VaultDb) : VaultStore, ItemStore, TypeStore, BackupStore {
     private val dao = db.dao()
     @Volatile private var header: VaultHeader? = null
     @Volatile private var state = VaultState()
@@ -95,31 +115,42 @@ class RoomVaultStore(private val db: VaultDb) : VaultStore, ItemStore {
     /** Call once, off the main thread, before using the vault. */
     fun load() {
         header = dao.header()?.run { VaultHeader(formatVersion, master.slot(), recovery.slot(), fingerprintVaultKey, fingerprintItemKey, fingerprintItemKeyBackup, fingerprintUniqueKey, fingerprintUniqueId) }
-        state = dao.state()?.run { VaultState(master.attempts(), recovery.attempts(), autoLockMs, masterTypedAt, masterTypedBoot) } ?: VaultState()
+        state = dao.state()?.run { VaultState(master.attempts(), recovery.attempts(), autoLockMs, masterTypedAt, masterTypedBoot, lastBackupAt) } ?: VaultState()
     }
 
     override fun header() = header
     override fun state() = state
 
     override fun saveHeader(header: VaultHeader) {
-        dao.save(HeaderRow(1, header.formatVersion, header.master.row(), header.recovery.row(), header.fingerprintVaultKey, header.fingerprintItemKey, header.fingerprintItemKeyBackup, header.fingerprintUniqueKey, header.fingerprintUniqueId))
+        dao.save(header.row())
         this.header = header
     }
+    private fun VaultHeader.row() = let { header -> HeaderRow(1, header.formatVersion, header.master.row(), header.recovery.row(), header.fingerprintVaultKey, header.fingerprintItemKey, header.fingerprintItemKeyBackup, header.fingerprintUniqueKey, header.fingerprintUniqueId) }
 
     override fun saveState(state: VaultState) {
-        dao.save(StateRow(1, state.masterAttempts.row(), state.recoveryAttempts.row(), state.autoLockMs, state.masterTypedAt, state.masterTypedBoot))
+        dao.save(state.row())
         this.state = state
     }
+    private fun VaultState.row() = StateRow(1, masterAttempts.row(), recoveryAttempts.row(), autoLockMs, masterTypedAt, masterTypedBoot, lastBackupAt)
 
     override fun heads() = dao.heads().map { ItemHead(it.id, it.lock, it.summary) }
     override fun item(id: String) = dao.item(id)?.run {
         ItemRecord(id, lock, createdAt, updatedAt, summary, itemKey, contents, backupKey, salt,
             if (memoryKiB != null && iterations != null && threads != null) KdfParams(memoryKiB, iterations, threads) else null, fingerprintId, Attempts(failures, waitMs, waitFrom, waitBoot))
     }
-    override fun saveItem(record: ItemRecord) = record.run { 
-        dao.save(ItemRow(id, lock, createdAt, updatedAt, summary, itemKey, contents, backupKey, salt, kdf?.memoryKiB, kdf?.iterations, kdf?.threads, fingerprintId, attempts.failures, attempts.waitMs, attempts.startedAt, attempts.boot))
-    }
+    override fun saveItem(record: ItemRecord) = dao.save(record.row())
+    private fun ItemRecord.row() =
+        ItemRow(id, lock, createdAt, updatedAt, summary, itemKey, contents, backupKey, salt, kdf?.memoryKiB, kdf?.iterations, kdf?.threads, fingerprintId, attempts.failures, attempts.waitMs, attempts.startedAt, attempts.boot)
     override fun deleteItem(id: String) = dao.deleteItem(id)
+
+    override fun types() = dao.types().map { TypeRecord(it.id, it.sealed) }
+    override fun saveType(record: TypeRecord) = dao.save(TypeRow(record.id, record.sealed))
+    override fun deleteType(id: String) = dao.deleteType(id)
+
+    override fun replaceAll(header: VaultHeader, state: VaultState, items: List<ItemRecord>, types: List<TypeRecord>) {
+        dao.replaceAll(header.row(), state.row(), items.map { it.row() }, types.map { TypeRow(it.id, it.sealed) })
+        this.header = header; this.state = state
+    }
 
     fun eraseAll() { db.clearAllTables(); load() }
 

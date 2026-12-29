@@ -34,6 +34,8 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 - A new lock always comes with a new item key. Saving with no new lock keeps the old one, so editing never asks again.
 - `OpenItem`, `NewLock`, `UniqueKey` and `Key256` hold live keys: close them on every path, including when the user cancels.
 - Any change to locks needs `LocksTest`, which tries every way into every kind of item.
+- The backup file's layout is described in `core/Backup.kt`. Old files must always open: raise `VERSION` and keep reading older ones. `BackupTest` covers a move to a second phone.
+- The user's own types are encrypted records too (`core/Types.kt`). Their ids start with `own-`.
 - Never change a saved `code` or `id` in `FieldKind`, `ItemLock` or `ItemTypes`.
 - Copied secrets are cleared by a timer and by a scheduled job, because Android can pause a background app.
 - Glass is drawn from the known backdrop (`ui/Glass.kt`), so it needs no live blur and works on Android 11.
@@ -42,6 +44,9 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 
 ## Design decisions beyond the requirements
 - Restore (F19): the phone keeps its own vault and master-lock keys, and restored items are locked again with them. So a unique key item is encrypted by its unique key first and the vault key second: the outer layer can be replaced without the unique key.
+- Restoring asks for this phone's master password, because the master-lock key is needed to lock items again. It also approves the replacement.
+- A backup is read back and compared before "Backup saved" is shown. Damaged items are left out and counted, so they can't spoil a restore.
+- The vault still auto-locks while Android's file picker is open. A finished backup is still saved, and a chosen backup is picked up again after unlocking.
 - Argon2id uses Bouncy Castle, because libsodium doesn't support 4 threads.
 - A wrong attempt is saved before the password is checked, so closing the app gives no free tries. After a phone restart the wait starts again in full.
 - Leaving a form open in the background keeps unsaved text until the vault locks.
@@ -52,8 +57,8 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 ## Phases
 1. **Foundation** (done, tested by the owner): encryption, setup, unlock, recovery code, fingerprint unlock, build pipeline
 2. **Items** (done): all built-in types, list, search, add, edit, copy, Standard lock, hidden titles
-3. **Locks** (built, being tested): Fingerprint, Master password and Unique key locks, waits per item
-4. **Backup and extras:** backup, restore, custom types, delete everything
+3. **Locks** (built, owner started phase 4 without reporting results): Fingerprint, Master password and Unique key locks, waits per item
+4. **Backup and extras** (built, being tested): backup, restore, custom types, delete everything
 5. **Release:** hide typed secrets from accessibility services that aren't real accessibility tools (they can read the text in password boxes today), accessibility, 1,000 items, acceptance tests, security review, Play preparation
 
 ## Commands

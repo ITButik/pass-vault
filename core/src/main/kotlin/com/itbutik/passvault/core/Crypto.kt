@@ -47,6 +47,10 @@ object Crypto {
     private const val TAG_BITS = 128
     private val random = SecureRandom()
 
+    const val SHA_SIZE = 32
+    /** Only for spotting damaged files. It protects nothing by itself. */
+    fun sha256(data: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-256").digest(data)
+
     fun randomBytes(size: Int) = ByteArray(size).also(random::nextBytes)
 
     /** Returns nonce + ciphertext + tag. [context] ties the result to its purpose (S9). */

@@ -56,7 +56,7 @@ internal fun ItemList(ui: Ui, m: AppModel, lock: () -> Unit) {
         // Hidden items never match a type, and search sees only what the list shows (F12).
         all.orEmpty().filter { (ui.filter == null || it.typeId == ui.filter) && it.title.contains(query, ignoreCase = true) }
     }
-    val types = remember(all) { all.orEmpty().filter { it.typeId.isNotEmpty() }.distinctBy { it.typeId }.sortedBy { t -> ItemTypes.BUILT_IN.indexOfFirst { it.id == t.typeId } } }
+    val types = remember(all) { all.orEmpty().filter { it.typeId.isNotEmpty() }.distinctBy { it.typeId }.sortedBy { t -> ItemTypes.BUILT_IN.indexOfFirst { it.id == t.typeId }.let { if (it < 0) Int.MAX_VALUE else it } } }
     val add = { m.go(Screen.CHOOSE_TYPE) }
     val actions: @Composable RowScope.() -> Unit = {
         IconBtn(Glyph.LOCK, "Lock now", round = true, onClick = lock); IconBtn(Glyph.SETTINGS, "Settings", round = true) { m.go(Screen.SETTINGS) }
@@ -120,15 +120,15 @@ private fun LockBadge(lock: ItemLock?) {
 // ---- adding and editing ----
 
 @Composable
-internal fun ChooseType(m: AppModel) = Page("What are you adding?", { m.back() }) {
+internal fun ChooseType(ui: Ui, m: AppModel) = Page("What are you adding?", { m.back() }) {
     val columns = if (LocalDensity.current.fontScale > 1.3f) 1 else 2
-    ItemTypes.BUILT_IN.chunked(columns).forEach { pair ->
+    (ItemTypes.BUILT_IN + ui.types + null).chunked(columns).forEach { pair ->
         Row(Modifier.padding(bottom = 11.dp).height(IntrinsicSize.Max), Arrangement.spacedBy(11.dp)) {
             pair.forEach { t ->
-                Column(Modifier.weight(1f).fillMaxHeight().heightIn(min = 108.dp).glass(RoundedCornerShape(20.dp)).clickable(role = Role.Button) { m.newItem(t) }.padding(15.dp), Arrangement.spacedBy(11.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight().heightIn(min = 108.dp).glass(RoundedCornerShape(20.dp)).clickable(role = Role.Button) { if (t == null) m.newType() else m.newItem(t) }.padding(15.dp), Arrangement.spacedBy(11.dp)) {
                     val p = LocalPalette.current
-                    Box(Modifier.size(44.dp).background(p.tile, RoundedCornerShape(14.dp)), Alignment.Center) { Icon(Glyph.ofType(t.icon), p.accent) }
-                    Text(t.name, weight = FontWeight.SemiBold)
+                    Box(Modifier.size(44.dp).background(p.tile, RoundedCornerShape(14.dp)), Alignment.Center) { Icon(if (t == null) Glyph.PLUS else Glyph.ofType(t.icon), p.accent) }
+                    Text(t?.name ?: "Make your own type", weight = FontWeight.SemiBold)
                 }
             }
             repeat(columns - pair.size) { Spacer(Modifier.weight(1f)) }
@@ -282,9 +282,9 @@ internal fun ItemSheets(sheet: Sheet, ui: Ui, m: AppModel) {
     val close = m::closeSheet
     when (sheet) {
         Sheet.UNSAVED -> SheetPanel("Save your changes?", close) {
-            Text("You haven’t saved this item yet.", Modifier.padding(bottom = 16.dp))
-            Btn("Save") { m.saveItem() }
-            Btn("Discard changes", Modifier.padding(top = 10.dp), Look.SECOND, onClick = m::leaveForm)
+            Text(if (ui.typeDraft != null) "You haven’t saved this type yet." else "You haven’t saved this item yet.", Modifier.padding(bottom = 16.dp))
+            Btn("Save", onClick = m::saveForm)
+            Btn("Discard changes", Modifier.padding(top = 10.dp), Look.SECOND, onClick = m::discard)
         }
         Sheet.ADD_FIELD -> SheetPanel("Add a field", close) {
             val name = remember { TextFieldState() }
@@ -340,4 +340,4 @@ internal fun ItemSheets(sheet: Sheet, ui: Ui, m: AppModel) {
     }
 }
 
-private fun kindName(k: FieldKind) = when (k) { FieldKind.SECRET -> "Secret (hidden)"; FieldKind.NUMBER -> "Number"; FieldKind.DATE -> "Date"; FieldKind.LONG -> "Long text"; else -> "Text" }
+internal fun kindName(k: FieldKind) = when (k) { FieldKind.PIN -> "Secret number"; FieldKind.CARD -> "Card number"; FieldKind.LONG_SECRET -> "Long text (hidden)"; FieldKind.EMAIL -> "Email"; FieldKind.CHOICE -> "Choice"; FieldKind.EXPIRY -> "Month and year"; FieldKind.IFSC -> "IFSC code"; FieldKind.SECRET -> "Secret (hidden)"; FieldKind.NUMBER -> "Number"; FieldKind.DATE -> "Date"; FieldKind.LONG -> "Long text"; else -> "Text" }

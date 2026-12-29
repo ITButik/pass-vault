@@ -35,7 +35,12 @@ private const val CODE = "k7m2"
 class AppFlowTest {
     @get:Rule val rule = createComposeRule()
 
-    private class Store : VaultStore, ItemStore {
+    private class Store : VaultStore, ItemStore, TypeStore, BackupStore {
+        val ts = LinkedHashMap<String, TypeRecord>()
+        override fun types() = ts.values.toList()
+        override fun saveType(record: TypeRecord) { ts[record.id] = record }
+        override fun deleteType(id: String) { ts.remove(id) }
+        override fun replaceAll(header: VaultHeader, state: VaultState, items: List<ItemRecord>, types: List<TypeRecord>) { h = header; s = state; rows.clear(); ts.clear(); items.forEach(::saveItem); types.forEach(::saveType) }
         val rows = LinkedHashMap<String, ItemRecord>()
         override fun heads() = rows.values.map { ItemHead(it.id, it.lock, it.summary) }
         override fun item(id: String) = rows[id]
@@ -76,6 +81,20 @@ class AppFlowTest {
     private val store = Store(); private val clock = Clock(); private val finger = Finger()
     private val vault = Vault(store, Chip(), clock, KdfParams(64, 1, 1))
     private val items = Items(vault, store)
+    private val types = Types(vault, store)
+    private val backups = Backups(vault, items, store, store, store)
+    /** Stands in for a file the user picked. */
+    private class Disk(var bytes: ByteArray = ByteArray(0), val broken: Boolean = false) : PickedFile {
+        var deleted = false
+        override fun read() = bytes
+        override fun write(bytes: ByteArray) { this.bytes = if (broken) bytes.copyOf(100) else bytes }
+        override fun delete() { deleted = true }
+    }
+    private val picker = object : FilePort {
+        var name = ""; var asked = 0
+        override fun chooseNew(name: String) { this.name = name; asked++ }
+        override fun chooseExisting() { asked++ }
+    }
     private val copied = mutableListOf<Pair<String, Boolean>>()
     private val locked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private lateinit var model: AppModel
@@ -87,7 +106,7 @@ class AppFlowTest {
 
     private fun lock() { vault.lock(); locked.tryEmit(Unit) }
     private fun launch(textScale: Float = 1f) {
-        model = AppModel(vault, items, Dispatchers.Unconfined, { t, secret -> copied += t to secret }).apply { fingerprint = finger; start({ vault.onAppStart() }, locked); onResume() }
+        model = AppModel(vault, items, types, backups, Dispatchers.Unconfined, { t, secret -> copied += t to secret }, { vault.lock(); store.h = null; store.s = VaultState(); store.rows.clear(); store.ts.clear() }).apply { fingerprint = finger; files = picker; start({ vault.onAppStart() }, locked); onResume() }
         rule.setContent {
             val ui by model.ui.collectAsState()
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textScale)) { AppScreens(ui, model, { model.lockNow(::lock) }, tools) }
@@ -238,6 +257,85 @@ class AppFlowTest {
         tap("Red box"); tap("Delete item"); shot("49-delete"); tap("Cancel"); assertEquals(6, store.rows.size)
         tap("Delete item"); rule.onAllNodes(hasText("Delete item") and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
         see("Item deleted"); hidden("Red box"); assertEquals(5, store.rows.size)
+    }
+
+    // ---- backup, restore, own types and delete everything ----
+
+    private fun save(d: Disk?) { rule.runOnIdle { model.savePicked(d) }; rule.waitForIdle() }
+    private fun pick(d: Disk?) { rule.runOnIdle { model.openPicked(d) }; rule.waitForIdle() }
+    private val own = "paper boat 1234"
+    private fun backup(d: Disk = Disk()): Disk { type("Backup password", own); type("Type it again", own); tap("Continue"); type("Master password", PW); tap("Choose where to save"); save(d); return d }
+
+    @Test fun makeABackupThenRestoreIt() {
+        samples(); openVault(); tap("Settings"); see("Last backup: never"); shot("70a-settings"); tap("Make a backup"); shot("70b-backup")
+        type("Backup password", "short"); tap("Continue"); see("Too short"); type("Backup password", own); tap("Continue"); see("don’t match"); assertEquals(0, picker.asked)
+        type("Type it again", own); tap("Continue"); see("Approve this backup"); type("Master password", "wrong password"); tap("Choose where to save"); see("4 tries left"); assertEquals(0, picker.asked)
+        type("Master password", PW); tap("Choose where to save"); assertTrue(picker.name.matches(Regex("PassVault-\\d{4}-\\d\\d-\\d\\d\\.pvb"))); save(null); see("Backup not saved"); assertEquals(0, store.s.lastBackupAt)
+        val bad = Disk(broken = true); backup(bad); see("couldn’t be saved there"); assertTrue(bad.deleted); assertEquals(0, store.s.lastBackupAt)
+        val file = backup(); see("6 items saved and checked"); shot("70c-saved"); tap("Done"); assertEquals(Screen.SETTINGS, screen); see("Last backup: today")
+
+        back(); tap("Travel card"); tap("Delete item"); button("Delete item"); assertEquals(5, store.rows.size)
+        tap("Settings"); tap("Restore a backup"); shot("71a-restore"); tap("Choose backup file"); pick(null); assertNull(model.ui.value.sheet)
+        pick(Disk("a photo".toByteArray())); see("isn’t a Pass Vault backup"); tap("OK"); pick(Disk(file.bytes.copyOf(500))); see("damaged or incomplete"); shot("71b-bad"); tap("OK")
+        pick(file); see("Open this backup"); shot("71c-password"); type("Backup password", PW); tap("Open backup"); see("doesn’t open this backup"); type("Backup password", CODE); tap("Open backup"); see("doesn’t open this backup")
+        type("Backup password", own); tap("Open backup"); see("Replace your vault?"); see("6 items"); see("5 items, which will be replaced"); shot("71d-replace"); tap("Cancel"); assertEquals(5, store.rows.size)
+        pick(file); type("Backup password", own); tap("Open backup"); type("Master password", "wrong password"); tap("Replace my vault"); see("4 tries left"); assertEquals(5, store.rows.size)
+        type("Master password", PW); tap("Replace my vault"); see("6 items are back"); shot("71e-restored"); tap("OK"); see("Travel card"); tap("Travel card"); opened("Travel card")
+    }
+
+    @Test fun masterPasswordBackupMovesToANewPhone() {
+        samples(); openVault(); tap("Settings"); tap("Make a backup"); tap("My master password"); shot("72a-master"); rule.onNodeWithContentDescription("Backup password").assertDoesNotExist()
+        tap("Continue"); type("Master password", PW); tap("Choose where to save"); val file = Disk(); save(file); see("6 items saved")
+        // A new phone: nothing carried over but the file.
+        rule.runOnIdle { store.h = null; vault.lock(); store.rows.clear(); vault.create(PW2.toCharArray(), CODE.toCharArray()); model.go(Screen.RESTORE) }; rule.waitForIdle()
+        pick(file); type("Backup password", PW2); tap("Open backup"); see("doesn’t open this backup"); type("Backup password", PW); tap("Open backup"); type("Master password", PW2); tap("Replace my vault"); see("6 items are back"); tap("OK"); tap("Home Wi-Fi"); opened("Home Wi-Fi")
+    }
+
+    /** The vault may lock while Android's file picker is open. */
+    @Test fun lockingDuringTheFilePickerLosesNothing() {
+        samples(); openVault(); tap("Settings"); tap("Make a backup"); type("Backup password", own); type("Type it again", own); tap("Continue"); type("Master password", PW); tap("Choose where to save")
+        lock(); rule.waitForIdle(); assertEquals(Screen.UNLOCK, screen); val file = Disk(); save(file); see("6 items saved"); tap("Done"); assertTrue(store.s.lastBackupAt > 0)
+        type("Master password", PW); tap("Unlock"); tap("Settings"); tap("Restore a backup"); lock(); rule.waitForIdle(); pick(file); assertEquals(Screen.UNLOCK, screen); assertNull(model.ui.value.sheet)
+        type("Master password", PW); tap("Unlock"); assertEquals(Screen.RESTORE, screen); see("Open this backup"); type("Backup password", own); tap("Open backup"); see("Replace your vault?")
+        lock(); rule.waitForIdle(); assertEquals(Screen.UNLOCK, screen); type("Master password", PW); tap("Unlock"); assertEquals("not asked again", Screen.HOME, screen); assertEquals(6, store.rows.size)
+    }
+
+    @Test fun restoreOffersToTurnFingerprintBackOn() {
+        ready(); openVault(); newNote("One", "Fingerprint"); type("Master password", PW); tap("Continue"); tap("Settings"); tap("Make a backup"); val file = backup(); tap("Done"); tap("Restore a backup")
+        pick(file); type("Backup password", own); tap("Open backup"); type("Master password", PW); tap("Replace my vault"); see("1 item is back"); shot("73-fingerprint"); tap("Turn on fingerprint now"); type("Master password", PW); tap("Continue")
+        assertEquals(listOf("Turn on fingerprint", "Scan again for your items"), finger.titles.takeLast(2)); tap("One"); opened("One"); assertEquals("Open “One”", finger.titles.last())
+    }
+
+    @Test fun ownTypes() {
+        ready(); openVault(); tap("Add first item"); tap("Make your own type"); shot("74a-new-type"); tap("Save type"); see("Give the type a name"); type("Name", "login"); tap("Save type"); see("already have a type with that name")
+        type("Name", "Vehicle"); tap("Icon: Car"); for ((n, k) in listOf("Registration number" to "Text", "Tag PIN" to "Secret (hidden)", "Extra" to "Date")) { tap("Add field"); type("Field name", n); tap(k); button("Add field") }
+        tap("Add field"); type("Field name", "EXTRA"); button("Add field"); see("This type already has a field with that name"); tap("Close"); tap("Remove Extra"); shot("74b-type")
+        tap("Back"); see("You haven’t saved this type yet"); tap("Save"); see("Type saved"); assertEquals(Screen.TYPES, screen); see("2 fields"); shot("74c-types")
+        back(); back(); tap("Add first item"); shot("74d-choose"); tap("Vehicle"); type("Title", "Scooter"); type("Registration number", "XX 01"); type("Tag PIN", "4321"); tap("Save"); see("Scooter"); tap("Vehicle".let { "Scooter" }); see("Registration number"); hidden("4321"); back()
+        tap("Settings"); tap("Your own types"); tap("Vehicle"); type("Name", "Bike"); tap("Remove Tag PIN"); tap("Save type"); back(); back(); see("Bike"); tap("Scooter"); see("Tag PIN"); tap("Edit"); rule.onNodeWithContentDescription("Tag PIN").assertExists(); back(); back()
+        tap("Settings"); tap("Your own types"); tap("Bike"); tap("Delete this type"); see("keep all their fields"); shot("74e-delete"); tap("Delete type"); see("Type deleted"); see("None yet"); back(); back()
+        tap("Scooter"); tap("Edit"); type("Registration number", "XX 02"); tap("Save"); see("XX 02"); see("Tag PIN")
+    }
+
+    @Test fun copiedTypeKeepsItsKinds() {
+        ready(); openVault(); tap("Settings"); tap("Your own types"); tap("Card"); see("Secret number"); tap("Save type"); see("Card copy"); assertEquals(ItemTypes.find("card")!!.fields, model.ui.value.types.single().fields)
+        tap("Card copy"); back(); assertEquals("nothing changed, so no question", Screen.TYPES, screen)
+    }
+
+    @Test fun deleteEverything() {
+        samples(); openVault(); tap("Settings"); tap("Delete everything"); shot("75-delete-all"); type("Type DELETE to confirm", "delete"); tap("Delete everything"); see("Type your master password.")
+        type("Master password", "wrong password"); tap("Delete everything"); see("4 tries left"); assertEquals(6, store.rows.size); type("Type DELETE to confirm", "no"); type("Master password", PW); tap("Delete everything"); see("Type DELETE to confirm."); assertTrue(vault.exists)
+        type("Type DELETE to confirm", "DELETE"); tap("Delete everything"); assertEquals(Screen.WELCOME, screen); see("Everything was deleted"); assertFalse(vault.exists); assertFalse(vault.isUnlocked); assertNull(model.ui.value.items); assertTrue(store.rows.isEmpty())
+    }
+
+    @Test fun dataScreensInDarkMode() {
+        RuntimeEnvironment.setQualifiers("+night"); samples(); openVault(); tap("Settings"); shot("76a-dark-settings"); tap("Make a backup"); shot("76b-dark-backup"); val f = backup(); tap("Done"); tap("Your own types"); shot("76c-dark-types"); tap("New type"); shot("76d-dark-type"); back(); back()
+        tap("Restore a backup"); shot("76e-dark-restore"); pick(f); type("Backup password", own); tap("Open backup"); shot("76f-dark-replace"); back(); back(); tap("Delete everything"); shot("76g-dark-delete")
+    }
+
+    @Test fun dataScreensWithVeryLargeText() {
+        RuntimeEnvironment.setQualifiers("+w360dp-h740dp"); samples(); openVault(2f); tap("Settings"); shot("77a-big-settings"); tap("Make a backup"); shot("77b-big-backup"); val f = backup(); shot("77c-big-saved"); tap("Done"); tap("Your own types"); tap("New type"); shot("77d-big-type"); back(); back()
+        tap("Restore a backup"); pick(f); type("Backup password", own); tap("Open backup"); shot("77e-big-replace"); back(); back(); tap("Delete everything"); shot("77f-big-delete")
     }
 
     // ---- locks ----

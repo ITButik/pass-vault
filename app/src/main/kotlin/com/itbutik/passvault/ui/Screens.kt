@@ -56,13 +56,18 @@ fun AppScreens(ui: Ui, model: AppModel, lock: () -> Unit, tools: TestTools?) = P
                 Screen.RECOVER -> Recover(ui, model)
                 Screen.RECOVER_MASTER -> RecoverMaster(ui, model)
                 Screen.HOME -> ItemList(ui, model, lock)
-                Screen.CHOOSE_TYPE -> ChooseType(model)
+                Screen.CHOOSE_TYPE -> ChooseType(ui, model)
                 Screen.EDIT_ITEM -> ui.draft?.let { ItemForm(it, ui, model) }
                 Screen.ITEM -> ui.open?.let { ItemDetails(it, model) }
                 Screen.CHANGE_LOCK -> ui.open?.let { ChangeLock(it, ui, model) }
                 Screen.SETTINGS -> Settings(ui, model, tools)
                 Screen.CHANGE_MASTER -> ChangeMaster(ui, model)
                 Screen.CHANGE_RECOVERY -> ChangeRecovery(ui, model)
+                Screen.BACKUP -> MakeBackup(ui, model)
+                Screen.RESTORE -> Restore(ui, model)
+                Screen.TYPES -> OwnTypes(ui, model)
+                Screen.EDIT_TYPE -> ui.typeDraft?.let { EditType(it, ui, model) }
+                Screen.DELETE_ALL -> DeleteAll(ui, model)
             }
         }
     }
@@ -104,7 +109,7 @@ private fun Welcome(m: AppModel) = Page("Pass Vault", footer = { Btn("Get starte
 }
 
 @Composable
-private fun ColumnScope.NewPassword(label: String, first: TextFieldState, second: TextFieldState, onDone: () -> Unit) {
+internal fun ColumnScope.NewPassword(label: String, first: TextFieldState, second: TextFieldState, onDone: () -> Unit) {
     val p = LocalPalette.current
     SecretField(label, first, last = false)
     val strength by remember { derivedStateOf { Rules.strength(first.typed) } }
@@ -234,6 +239,16 @@ private fun Settings(ui: Ui, m: AppModel, tools: TestTools?) = Page("Settings", 
         Divider()
         NavLine(Glyph.KEY, "Change recovery code", "For a forgotten master password") { m.go(Screen.CHANGE_RECOVERY) }
     }
+    Heading("Your data", Modifier.padding(bottom = 10.dp))
+    Card {
+        NavLine(Glyph.BACKUP, "Make a backup", "Last backup: ${dayText(ui.lastBackupAt)}") { m.go(Screen.BACKUP) }
+        Divider()
+        NavLine(Glyph.DOWN, "Restore a backup", "Replaces everything in the vault") { m.go(Screen.RESTORE) }
+        Divider()
+        NavLine(Glyph.GRID, "Your own types", if (ui.types.isEmpty()) null else ui.types.joinToString { it.name }) { m.go(Screen.TYPES) }
+    }
+    Heading("Erase", Modifier.padding(bottom = 10.dp))
+    Card { NavLine(Glyph.BIN, "Delete everything", "Erase the vault and start again") { m.go(Screen.DELETE_ALL) } }
     var taps by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (tools == null) Modifier else Modifier.clickable { if (++taps >= 7) { taps = 0; m.show(Sheet.TEST_TOOLS) } }), Alignment.Center) {
         Hint("Pass Vault ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE} · ${BuildConfig.BUILD_DATE}")
@@ -299,5 +314,6 @@ private fun Sheets(sheet: Sheet, ui: Ui, m: AppModel, tools: TestTools?) {
             Btn("Erase this test vault", look = Look.SECOND, onClick = tools::eraseVault)
         }
         Sheet.UNSAVED, Sheet.ADD_FIELD, Sheet.DELETE_ITEM, Sheet.DAMAGED, Sheet.STRONGER_LOCK, Sheet.FINGERPRINT_BACK, Sheet.ASK, Sheet.NEW_KEY -> ItemSheets(sheet, ui, m)
+        Sheet.DELETE_TYPE, Sheet.BACKUP_SAVED, Sheet.BAD_BACKUP, Sheet.REPLACE_VAULT, Sheet.RESTORED -> DataSheets(sheet, ui, m)
     }
 }

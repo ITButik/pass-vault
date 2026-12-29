@@ -113,7 +113,7 @@ Everything in this section is required for version 1.
 | F16 | The user can create one encrypted backup file and choose where to save it. By default the app asks for a new backup password every time, typed twice, with at least 12 characters. The user can choose to use the master password instead. The master password is always typed first to approve the backup. |
 | F17 | The app shows the date of the last backup and says that a lost phone without a backup means lost data. |
 | F18 | A backup made with a backup password opens only with that password. If it is forgotten, that file is useless. A backup made with the master password opens only with the master password from the day it was made. The recovery code never opens a backup. The backup screen explains this. |
-| F19 | Restoring replaces everything in the vault. The app shows the backup’s date and item count, and asks for confirmation first. The restored vault uses this phone’s current master password and recovery code. |
+| F19 | Restoring replaces everything in the vault. The app shows the backup’s date and item count, and asks for confirmation and this phone’s master password first. The restored vault uses this phone’s current master password and recovery code. |
 | F20 | A failed or cancelled restore leaves the existing vault unchanged. |
 | F21 | After a restore, Fingerprint items open with their backup until fingerprint is turned on again, as in L6. Unique key items still need their own keys. |
 | F22 | Delete everything asks for the master password and a typed confirmation, then returns the app to first launch. |

@@ -5,21 +5,28 @@ import androidx.lifecycle.viewModelScope
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import com.itbutik.passvault.core.Attempt
+import com.itbutik.passvault.core.BackupException
+import com.itbutik.passvault.core.BackupFile
+import com.itbutik.passvault.core.BackupProblem
+import com.itbutik.passvault.core.Backups
 import com.itbutik.passvault.core.Field
 import com.itbutik.passvault.core.FieldKind
 import com.itbutik.passvault.core.FingerprintUse
 import com.itbutik.passvault.core.ItemContent
 import com.itbutik.passvault.core.ItemLock
 import com.itbutik.passvault.core.ItemType
+import com.itbutik.passvault.core.ItemTypes
 import com.itbutik.passvault.core.Items
 import com.itbutik.passvault.core.Key256
 import com.itbutik.passvault.core.ListedItem
 import com.itbutik.passvault.core.NewLock
+import com.itbutik.passvault.core.OpenBackup
 import com.itbutik.passvault.core.OpenItem
 import com.itbutik.passvault.core.Rules
 import com.itbutik.passvault.core.SameAsMasterException
 import com.itbutik.passvault.core.TooManyKeysException
 import com.itbutik.passvault.core.Tried
+import com.itbutik.passvault.core.Types
 import com.itbutik.passvault.core.UniqueKey
 import com.itbutik.passvault.core.Vault
 import com.itbutik.passvault.core.WrongKeyException
@@ -51,7 +58,7 @@ interface FingerprintPort {
 class Ask(
     val title: String, val text: String, val label: String, val button: String,
     /** The item whose unique key is asked for. Null for the master password. */
-    val keyOf: String? = null, val danger: Boolean = false, val onForgot: (() -> Unit)? = null, val onTyped: (String) -> Unit,
+    val keyOf: String? = null, val noWait: Boolean = false, val danger: Boolean = false, val onForgot: (() -> Unit)? = null, val onTyped: (String) -> Unit,
 )
 /** A panel for choosing a unique key. */
 class AskNewKey(val backup: Boolean, val onKey: (UniqueKey) -> Unit)
@@ -59,11 +66,27 @@ class AskNewKey(val backup: Boolean, val onKey: (UniqueKey) -> Unit)
 enum class Screen(val back: Screen? = null) {
     LOADING, WELCOME, NEW_MASTER(WELCOME), NEW_RECOVERY(NEW_MASTER), SETUP_FINGERPRINT,
     UNLOCK, RECOVER(UNLOCK), RECOVER_MASTER(UNLOCK),
-    HOME, CHOOSE_TYPE(HOME), EDIT_ITEM(HOME), ITEM(HOME), CHANGE_LOCK(ITEM), SETTINGS(HOME), CHANGE_MASTER(SETTINGS), CHANGE_RECOVERY(SETTINGS);
+    HOME, CHOOSE_TYPE(HOME), EDIT_ITEM(HOME), ITEM(HOME), CHANGE_LOCK(ITEM), SETTINGS(HOME), CHANGE_MASTER(SETTINGS), CHANGE_RECOVERY(SETTINGS),
+    BACKUP(SETTINGS), RESTORE(SETTINGS), TYPES(SETTINGS), EDIT_TYPE(TYPES), DELETE_ALL(SETTINGS);
 
     val needsOpenVault get() = this !in setOf(LOADING, WELCOME, NEW_MASTER, NEW_RECOVERY, UNLOCK, RECOVER, RECOVER_MASTER)
 }
-enum class Sheet { ROOTED, FINGERPRINT_CHANGED, TURN_ON_FINGERPRINT, AUTO_LOCK, TEST_TOOLS, UNSAVED, ADD_FIELD, DELETE_ITEM, DAMAGED, ASK, NEW_KEY, STRONGER_LOCK, FINGERPRINT_BACK }
+enum class Sheet { ROOTED, FINGERPRINT_CHANGED, TURN_ON_FINGERPRINT, AUTO_LOCK, TEST_TOOLS, UNSAVED, ADD_FIELD, DELETE_ITEM, DAMAGED, ASK, NEW_KEY, STRONGER_LOCK, FINGERPRINT_BACK, DELETE_TYPE, BACKUP_SAVED, BAD_BACKUP, REPLACE_VAULT, RESTORED }
+
+/** What a finished or opened backup holds. */
+class BackupInfo(val createdAt: Long, val items: Int, val leftOut: Int = 0)
+
+/** A place for a backup file that the user picked in Android's own file picker. */
+interface PickedFile {
+    fun read(): ByteArray
+    fun write(bytes: ByteArray)
+    fun delete()
+}
+/** Opens Android's file picker. The answer comes back through [AppModel.savePicked] or [AppModel.openPicked]. */
+interface FilePort {
+    fun chooseNew(name: String)
+    fun chooseExisting()
+}
 
 data class Ui(
     val screen: Screen = Screen.LOADING, val sheet: Sheet? = null,
@@ -73,16 +96,20 @@ data class Ui(
     /** Null until the list has been read. */
     val items: List<ListedItem>? = null, val filter: String? = null,
     val open: OpenItem? = null, val draft: Draft? = null, val lockChoice: ItemLock = ItemLock.STANDARD,
+    /** The user's own types. */
+    val types: List<ItemType> = emptyList(), val typeDraft: TypeDraft? = null,
+    val lastBackupAt: Long = 0, val backup: BackupInfo? = null, val badBackup: BackupProblem? = null,
     val ask: Ask? = null, val askNewKey: AskNewKey? = null,
 )
 
 class AppModel(
-    private val vault: Vault, private val items: Items, private val work: CoroutineDispatcher,
-    private val copyText: (text: String, secret: Boolean) -> Unit, private val rooted: Boolean = false,
+    private val vault: Vault, private val items: Items, private val types: Types, private val backups: Backups, private val work: CoroutineDispatcher,
+    private val copyText: (text: String, secret: Boolean) -> Unit, private val erase: () -> Unit, private val rooted: Boolean = false,
 ) : ViewModel() {
     private val state = MutableStateFlow(Ui())
     val ui: StateFlow<Ui> = state
     var fingerprint: FingerprintPort? = null
+    var files: FilePort? = null
     private var pendingMaster: CharArray? = null
     private var pendingCode: CharArray? = null
     private var messageJob: Job? = null
@@ -91,6 +118,10 @@ class AppModel(
     private var lockedByHand = false
     private var idleJob: Job? = null
     private var damaged: ListedItem? = null
+    private var newBackup: BackupFile? = null
+    /** A chosen backup, still encrypted. Kept if the vault locks while the file picker is open. */
+    private var chosenBackup: ByteArray? = null
+    private var openBackup: OpenBackup? = null
     val search = TextFieldState()
 
     fun start(load: () -> Unit, locked: Flow<Unit>) {
@@ -124,8 +155,11 @@ class AppModel(
         // The vault may have been locked while something was being saved or opened.
         val screen = if (target.needsOpenVault && !vault.isUnlocked) Screen.UNLOCK else target
         if (screen != Screen.EDIT_ITEM) { state.value.draft?.clear(); state.update { it.copy(draft = null) } }
+        if (screen != Screen.EDIT_TYPE) state.update { it.copy(typeDraft = null) }
+        if (screen != Screen.RESTORE && screen != Screen.UNLOCK) chosenBackup = null
+        closeBackup()
         if (screen !in setOf(Screen.EDIT_ITEM, Screen.ITEM, Screen.CHANGE_LOCK)) hold(null)
-        if (!screen.needsOpenVault) { search.clearText(); state.update { it.copy(items = null, filter = null) } }
+        if (!screen.needsOpenVault) { search.clearText(); state.update { it.copy(items = null, filter = null, types = emptyList()) } }
         if (screen == Screen.WELCOME || screen == Screen.UNLOCK || screen == Screen.HOME) forget()
         state.update { it.copy(screen = screen, sheet = null, ask = null, askNewKey = null, error = null, message = null) }
         refresh()
@@ -139,16 +173,21 @@ class AppModel(
         if (s.busy) return true
         if (s.sheet != null) { closeSheet(); return true }
         if (s.screen == Screen.EDIT_ITEM) { if (s.draft?.changed == true) show(Sheet.UNSAVED) else leaveForm(); return true }
+        if (s.screen == Screen.EDIT_TYPE && s.typeDraft?.changed == true) { show(Sheet.UNSAVED); return true }
         go(s.screen.back ?: return false)
         return true
     }
 
     fun show(sheet: Sheet) = state.update { it.copy(sheet = sheet, ask = null, askNewKey = null, error = null, message = null) }
-    fun closeSheet() = state.update { it.copy(sheet = null, ask = null, askNewKey = null, error = null) }
+    fun closeSheet() {
+        if (state.value.sheet == Sheet.REPLACE_VAULT || state.value.ask?.noWait == true) { closeBackup(); chosenBackup = null }
+        hideSheet()
+    }
+    private fun hideSheet() = state.update { it.copy(sheet = null, ask = null, askNewKey = null, error = null) }
 
     private fun refresh() = state.update {
         val status = fingerprint?.status() ?: FingerprintStatus.UNAVAILABLE
-        it.copy(fingerprint = status, fingerprintOn = vault.fingerprintOn, autoLockMs = vault.state.autoLockMs,
+        it.copy(fingerprint = status, fingerprintOn = vault.fingerprintOn, autoLockMs = vault.state.autoLockMs, lastBackupAt = vault.state.lastBackupAt,
             fingerprintUsable = status == FingerprintStatus.READY && vault.fingerprintAllowedNow)
     }
 
@@ -181,7 +220,14 @@ class AppModel(
 
     fun unlock(master: String) {
         if (master.isEmpty()) return fail("Type your master password.")
-        attempt(MASTER, { vault.unlock(master.toCharArray()) }) { go(Screen.HOME) }
+        attempt(MASTER, { vault.unlock(master.toCharArray()) }) { enter() }
+    }
+
+    /** After unlocking. A backup file chosen before the vault locked is picked up again. */
+    private fun enter() {
+        val file = chosenBackup
+        go(Screen.HOME)
+        if (file != null) { go(Screen.RESTORE); chosenBackup = file; askBackupPassword() }
     }
 
     fun fingerprintUnlock() {
@@ -189,7 +235,7 @@ class AppModel(
         val sealed = vault.fingerprintBlob() ?: return
         askedOnce = true
         port.unlock(FingerprintUse.APP, "Unlock Pass Vault", "Use master password", sealed, onReleased = { open ->
-            busy({ vault.unlockWithFingerprint(open) }) { go(Screen.HOME) }
+            busy({ vault.unlockWithFingerprint(open) }) { enter() }
         }, onChanged = {
             busy({ dropDeadKeys(port) }) { refresh(); show(Sheet.FINGERPRINT_CHANGED) }
         }, onFail = { end -> fail(end.text?.let { "$it Type your master password." }) })
@@ -213,8 +259,10 @@ class AppModel(
 
     private fun loadItems() {
         viewModelScope.launch {
-            val list = withContext(work) { runCatching { items.list() }.getOrNull() } ?: return@launch
-            if (vault.isUnlocked) state.update { it.copy(items = list) }
+            val (own, list) = withContext(work) { runCatching { types.list() to items.list() }.getOrNull() } ?: return@launch
+            // An item keeps the type name it was saved with, but the list shows the type's current one.
+            val now = own.associateBy { it.id }
+            if (vault.isUnlocked) state.update { it.copy(types = own, items = list.map { i -> now[i.typeId]?.let { t -> i.copy(typeName = t.name, icon = t.icon) } ?: i }) }
         }
     }
 
@@ -288,14 +336,14 @@ class AppModel(
     }
 
     fun newItem(type: ItemType) = startForm(Draft(type))
-    fun editItem() { startForm(Draft(state.value.open ?: return)) }
+    fun editItem() { startForm(Draft(state.value.open ?: return, state.value.types)) }
     private fun startForm(draft: Draft) { go(Screen.EDIT_ITEM); state.update { it.copy(draft = draft) } }
 
     /** Closes the form without saving. */
     fun leaveForm() = go(if (state.value.open != null) Screen.ITEM else Screen.CHOOSE_TYPE)
 
     fun addField(name: String, kind: FieldKind) {
-        val problem = state.value.draft?.addField(name, kind)
+        val problem = state.value.run { typeDraft?.addField(name, kind) ?: draft?.addField(name, kind) }
         if (problem == null) closeSheet() else fail(problem)
     }
 
@@ -437,6 +485,100 @@ class AppModel(
     /** L3: an open item closes when the app goes to the background. A form stays until the vault locks. */
     fun onLeave() { if (state.value.screen in setOf(Screen.ITEM, Screen.CHANGE_LOCK)) go(Screen.HOME) }
 
+    // ---- the user's own types ----
+
+    fun newType() = startType(TypeDraft(null, null))
+    fun copyType(type: ItemType) = startType(TypeDraft(null, type, copied = true))
+    fun editType(type: ItemType) = startType(TypeDraft(type.id, type))
+    private fun startType(draft: TypeDraft) { go(Screen.EDIT_TYPE); state.update { it.copy(typeDraft = draft) } }
+
+    fun saveType() {
+        val d = state.value.typeDraft ?: return
+        hideSheet()
+        val name = d.name.typed.trim()
+        when {
+            name.isEmpty() -> return fail("Give the type a name.")
+            (ItemTypes.BUILT_IN + state.value.types).any { it.id != d.id && it.name.equals(name, ignoreCase = true) } -> return fail("You already have a type with that name.")
+        }
+        busy({ types.save(d.id, name, d.icon, d.fields.toList()); types.list() }) { showTypes(it, "Type saved") }
+    }
+    fun deleteType() { val id = state.value.typeDraft?.id ?: return; busy({ types.delete(id); types.list() }) { showTypes(it, "Type deleted") } }
+    private fun showTypes(all: List<ItemType>, done: String) { go(Screen.TYPES); if (vault.isUnlocked) { state.update { it.copy(types = all) }; say(done) } }
+
+    /** Leaves the form that "Save your changes?" was asked about. */
+    fun discard() = if (state.value.screen == Screen.EDIT_TYPE) go(Screen.TYPES) else leaveForm()
+    fun saveForm() = if (state.value.screen == Screen.EDIT_TYPE) saveType() else saveItem()
+
+    // ---- backup and restore ----
+
+    /** F16. [own] is false when the master password should open the file. */
+    fun makeBackup(own: Boolean, first: String, second: String) {
+        if (own && !passes(Rules.checkMaster(first, second), MASTER_PROBLEMS)) return
+        askMaster("Approve this backup", "Type your master password to continue.", "Choose where to save") { typed ->
+            attemptFor(MASTER, { backups.make(typed.toCharArray(), if (own) first.toCharArray() else null) }) { file ->
+                newBackup = file
+                hideSheet()
+                files?.chooseNew("PassVault-${java.time.LocalDate.now()}.pvb")
+            }
+        }
+    }
+
+    /** The file is read back, so "Backup saved" is only shown when it really was (F17). */
+    fun savePicked(place: PickedFile?) {
+        val file = newBackup
+        newBackup = null
+        if (place == null) return say("Backup not saved")
+        busy({
+            runCatching { place.write(checkNotNull(file).bytes); check(place.read().contentEquals(file.bytes)); vault.backupSaved(file.createdAt) }
+                .onFailure { runCatching { place.delete() } }.isSuccess
+        }) { saved ->
+            refresh()
+            if (saved) { show(Sheet.BACKUP_SAVED); state.update { it.copy(backup = BackupInfo(file!!.createdAt, file.items, file.leftOut)) } }
+            else fail("The backup couldn’t be saved there. Try again, or choose another place.")
+        }
+    }
+
+    fun chooseBackup() { fail(null); files?.chooseExisting() }
+
+    fun openPicked(place: PickedFile?) {
+        if (place == null) return
+        busy({ runCatching { place.read().also(backups::check) } }) { r ->
+            r.onSuccess { chosenBackup = it; if (vault.isUnlocked) askBackupPassword() }.onFailure { badBackup((it as? BackupException)?.problem ?: BackupProblem.DAMAGED) }
+        }
+    }
+    private fun badBackup(problem: BackupProblem) { chosenBackup = null; show(Sheet.BAD_BACKUP); state.update { it.copy(badBackup = problem) } }
+
+    private fun askBackupPassword() = ask(Ask("Open this backup", "Type the password this backup was made with. That’s its backup password, or your master password from the day it was made.", "Backup password", "Open backup", noWait = true) { typed ->
+        val file = chosenBackup
+        if (typed.isEmpty()) fail("Type the backup’s password.")
+        else if (file != null) busy({ runCatching { backups.open(file, typed.toCharArray()) } }) { r ->
+            r.onSuccess { b ->
+                if (!vault.isUnlocked) { b.close(); return@onSuccess }
+                chosenBackup = null; openBackup = b; show(Sheet.REPLACE_VAULT); state.update { it.copy(backup = BackupInfo(b.createdAt, b.items)) }
+            }.onFailure { if (it is BackupException) badBackup(it.problem) else fail("That password doesn’t open this backup.") }
+        }
+    })
+    private fun closeBackup() { openBackup?.close(); openBackup = null }
+
+    /** F19. The master password is needed because the items are locked again with this phone's own keys. */
+    fun restore(master: String) {
+        val b = openBackup ?: return
+        if (master.isEmpty()) return fail("Type your master password.")
+        attempt(MASTER, { backups.restore(b, master.toCharArray()) }) {
+            val info = BackupInfo(b.createdAt, b.items)
+            go(Screen.HOME)
+            if (vault.isUnlocked) { show(Sheet.RESTORED); state.update { it.copy(backup = info, filter = null) } }
+        }
+    }
+    val itemsNeedFingerprint get() = items.masterBackupIsOff
+
+    /** F22. */
+    fun deleteEverything(master: String, word: String) {
+        if (master.isEmpty()) return fail("Type your master password.")
+        if (!word.trim().equals("DELETE", ignoreCase = true)) return fail("Type DELETE to confirm.")
+        attempt(MASTER, { vault.confirmMaster(master.toCharArray()) }) { busy({ erase() }) { go(Screen.WELCOME); say("Everything was deleted") } }
+    }
+
     // ---- settings ----
 
     fun changeMaster(current: String, first: String, second: String) {
@@ -464,12 +606,16 @@ class AppModel(
             // L6: the same password turns fingerprint back on for items that use it as their backup. Android needs a scan for each.
             if (!items.masterBackupIsOff) attempt(MASTER, { vault.confirmMaster(master.toCharArray()) }) { scan(done) }
             else attemptFor(MASTER, { items.fingerprintKeyFromMaster(master.toCharArray()) }) { key ->
-                port.turnOn(FingerprintUse.APP, "Turn on fingerprint", onReleased = { seal ->
+                val forItems = { title: String ->
+                    port.turnOn(FingerprintUse.MASTER_BACKUP, title, onReleased = { sealItems ->
+                        busy({ try { items.turnOnFingerprint(ItemLock.FINGERPRINT, key, sealItems) } finally { key.wipe() } }) { closeSheet(); refresh(); done() }
+                    }, onFail = { key.wipe(); if (state.value.sheet == null) it.text?.let(::say) else failed(it) })
+                }
+                if (vault.fingerprintOn) forItems("Turn on fingerprint")
+                else port.turnOn(FingerprintUse.APP, "Turn on fingerprint", onReleased = { seal ->
                     busy({ vault.turnOnFingerprint(seal) }) {
                         closeSheet(); refresh(); done()
-                        port.turnOn(FingerprintUse.MASTER_BACKUP, "Scan again for your items", onReleased = { sealItems ->
-                            busy({ try { items.turnOnFingerprint(ItemLock.FINGERPRINT, key, sealItems) } finally { key.wipe() } }) { done() }
-                        }, onFail = { key.wipe() })
+                        forItems("Scan again for your items")
                     }
                 }, onFail = { key.wipe(); failed(it) })
             }
@@ -487,6 +633,7 @@ class AppModel(
 
     /** Seconds left before the current screen accepts another try. */
     fun waitSeconds(): Int {
+        if (state.value.ask?.noWait == true) return 0
         val ms = state.value.ask?.keyOf?.let(items::uniqueKeyWaitMs) ?: if (state.value.screen == Screen.RECOVER) vault.recoveryWaitMs() else vault.masterWaitMs()
         return ((ms + 999) / 1000).toInt()
     }
@@ -530,7 +677,7 @@ class AppModel(
     private fun <T> attemptFor(what: String, job: () -> Tried<T>, item: ListedItem? = null, done: (T) -> Unit) =
         busy({ try { job() } catch (e: WrongKeyException) { if (item == null) throw e else null } }) { r -> if (r == null) showDamaged(item!!) else answer(what, r.attempt) { done(r.value!!) } }
 
-    override fun onCleared() { forget(); state.value.draft?.clear(); hold(null) }
+    override fun onCleared() { forget(); state.value.draft?.clear(); hold(null); closeBackup() }
 
     private companion object {
         const val ITEM_IDLE_MS = 60_000L

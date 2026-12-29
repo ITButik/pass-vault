@@ -28,6 +28,8 @@ data class VaultState(
     /** When the master password was last typed correctly (F4). */
     val masterTypedAt: Long = 0,
     val masterTypedBoot: Int = -1,
+    /** When the last backup was saved. 0 for never (F17). */
+    val lastBackupAt: Long = 0,
 )
 
 /** Each save must be all-or-nothing (Q2). */
@@ -201,6 +203,10 @@ class Vault(
 
     @Synchronized
     fun setAutoLock(ms: Long) = store.saveState(store.state().copy(autoLockMs = ms))
+
+    /** Call once a backup file has really been written. */
+    @Synchronized
+    fun backupSaved(at: Long) = store.saveState(store.state().copy(lastBackupAt = at))
 
     /** Call once at start-up, so a wait that began before a phone restart can run out. */
     @Synchronized

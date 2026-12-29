@@ -137,11 +137,16 @@ enum class Glyph(val data: String) {
     MAIL("M3 6h18v13H3z M3 7l9 7 9 -7"), BANK("M3 10l9 -6 9 6z M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"),
     CARD("M3 6h18v13H3z M3 10h18M6 15h4"), UPI("M7 3h10v18H7z M11 18h2M10 8h4M10 11h4M12 8v6"),
     WIFI("M2.5 9a14 14 0 0 1 19 0 M6 13a9 9 0 0 1 12 0 M9 16.5a4.5 4.5 0 0 1 6 0 M12 20h0.01"),
-    NOTE("M5 3h10l4 4v14H5z M9 11h6M9 15h6");
+    NOTE("M5 3h10l4 4v14H5z M9 11h6M9 15h6"),
+    DOWN("M12 4v11M8 11l4 4 4 -4M4 14v6h16v-6"), GRID("M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"),
+    CAR("M4 16v-4l2 -5h12l2 5v4z M4 12h16 M7 16v2 M17 16v2"), HOUSE("M4 11l8 -7 8 7v9H4z M10 20v-6h4v6"),
+    HEART("M12 20S4 15 4 9a4 4 0 0 1 8 -1.5A4 4 0 0 1 20 9c0 6 -8 11 -8 11z"),
+    ID("M3 5h18v14H3z M8.5 9a2 2 0 1 0 0 4 2 2 0 0 0 0 -4z M5.5 16c0.5 -1.5 5.5 -1.5 6 0 M15 10h3 M15 14h3");
 
     companion object {
         /** The icon saved with an item type. */
-        fun ofType(icon: String) = when (icon) { "globe" -> GLOBE; "mail" -> MAIL; "bank" -> BANK; "card" -> CARD; "upi" -> UPI; "wifi" -> WIFI; else -> NOTE }
+        fun ofType(icon: String) = when (icon) { "globe" -> GLOBE; "mail" -> MAIL; "bank" -> BANK; "card" -> CARD; "upi" -> UPI; "wifi" -> WIFI
+            "id" -> ID; "car" -> CAR; "home" -> HOUSE; "heart" -> HEART; "key" -> KEY; "dots" -> PASSWORD; else -> NOTE }
     }
 }
 

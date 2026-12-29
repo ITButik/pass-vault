@@ -40,6 +40,9 @@ class Clipboard(private val context: Context) {
     /** Call when the app comes back to the front, in case Android paused the timer. */
     fun clearIfDue() { if (clearAt > 0 && SystemClock.elapsedRealtime() >= clearAt) clear() }
 
+    /** Clears a copied secret early. Leaves anything the user copied elsewhere. */
+    fun clearNow() { if (clearAt > 0) timer.post { clear() } }
+
     /** Leaves the clipboard alone if we can see that something else was copied since. Android hides that from background apps. */
     private fun clear() {
         val now = clipboard.primaryClipDescription?.timestamp

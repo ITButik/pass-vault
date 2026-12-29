@@ -3,7 +3,7 @@ import re, subprocess, sys, time, xml.etree.ElementTree as ET
 
 APP = "com.itbutik.passvault.test"
 PW, PW2, CODE = "mangoRiver42x", "teacupViolin9", "k7m2"
-ITEM, SECRET, KEY = "SampleShop", "PapayaKite77", "copperTide58"
+ITEM, SECRET, KEY, OWN = "SampleShop", "PapayaKite77", "copperTide58", "paperBoat1234"
 
 def adb(*a, check=True):
     try: return subprocess.run(["adb", *a], capture_output=True, text=True, check=check, timeout=60).stdout
@@ -124,7 +124,39 @@ see("Unlock your vault"); step("locked when the screen turned off")
 tap("Forgot it? Use recovery code"); fill("Recovery code", CODE); tap("Continue"); see("Your code is correct")
 fill("New master password", PW2); fill("Type it again", PW2); tap("Continue"); see(ITEM); step("recovery code set a new master password")
 tap("Lock now"); fill("Master password", PW2); tap("Unlock"); see(ITEM); open_locked(); step("new password works, and the unique key still opens its item")
+
+def tap_any(*names):
+    """Android's file picker differs between versions, so several names are accepted."""
+    for _ in range(8):
+        for n in nodes():
+            if any(x.lower() == t.lower() for t in (n.get("text") or "", n.get("content-desc") or "") for x in names) and press(n): return
+        time.sleep(1)
+    fail(f"Couldn't tap any of: {names}")
+def find_in_picker(start_of_name):
+    for _ in range(8):
+        for n in nodes():
+            if (n.get("text") or "").startswith(start_of_name) and press(n): return
+        time.sleep(1)
+    fail(f"The file picker doesn't show: {start_of_name}")
+tap("Settings"); tap("Make a backup"); fill("Backup password", OWN); fill("Type it again", OWN); tap("Continue")
+see("Approve this backup"); fill("Master password", PW2); tap("Choose where to save"); time.sleep(4); hide_keyboard(); tap_any("Save"); see("1 item saved and checked"); tap("Done"); see("Last backup: today"); step("backup saved with Android's file picker")
+found = adb("shell", "find /sdcard/ -name 'PassVault-*.pvb' 2>/dev/null", check=False).split()
+if not found: fail("The backup file isn't on the phone")
+data = subprocess.run(["adb", "exec-out", "cat", found[0]], capture_output=True, timeout=60).stdout
+if not data.startswith(b"PASSVAULT") or any(w.encode() in data for w in (ITEM, SECRET, KEY, OWN, PW2, "asha", "Login")): fail("The backup file has readable data in it")
+step(f"nothing readable in the backup file ({len(data)} bytes)")
+tap("Back"); tap("Add"); tap("Wi-Fi"); fill("Title", "ExtraItem"); fill("Network name", "x"); tap("Save"); see("ExtraItem")
+tap("Settings"); tap("Restore a backup"); tap("Choose backup file"); time.sleep(4); find_in_picker("PassVault-"); see("Open this backup")
+fill("Backup password", PW2); tap("Open backup"); see("doesn’t open this backup"); step("master password refused for a backup with its own password")
+adb("shell", "input", "keyevent", "4"); see("Choose backup file"); tap("Choose backup file"); time.sleep(4); find_in_picker("PassVault-"); see("Open this backup"); fill("Backup password", OWN); tap("Open backup")
+see("Replace your vault?"); fill("Master password", PW2); tap("Replace my vault"); see("1 item is back"); tap("OK"); ns = see(ITEM)
+if any("ExtraItem" in t for t in texts(ns)): fail("Restoring didn't replace the vault")
+open_locked(); step("backup restored, and the unique key still opens its item")
+adb("shell", "am", "force-stop", APP); start(); see("Unlock your vault"); fill("Master password", PW2); tap("Unlock"); see(ITEM); step("restored vault opens after a restart")
+tap("Settings"); tap("Delete everything"); fill("Master password", PW2); fill("Type DELETE to confirm", "DELETE"); tap("Delete everything"); see("Get started"); step("everything deleted")
+adb("shell", "am", "force-stop", APP); start(); see("Get started"); step("still empty after a restart")
+
 if adb("logcat", "-d", "-b", "crash", check=False).strip(): fail("The app crashed")
 log = adb("logcat", "-d", check=False)
-if any(s in log for s in (PW, PW2, SECRET, ITEM, KEY)): fail("A password was written to the phone's log")
+if any(s in log for s in (PW, PW2, SECRET, ITEM, KEY, OWN)): fail("A password was written to the phone's log")
 step("nothing private in the log")

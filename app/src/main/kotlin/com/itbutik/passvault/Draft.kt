@@ -19,10 +19,32 @@ import com.itbutik.passvault.core.OpenItem
 
 class DraftField(val spec: FieldSpec, value: String, val extra: Boolean) { val text = TextFieldState(value) }
 
+/** One of the user's own types while it is being made or changed. [id] is null for a new one. */
+class TypeDraft(val id: String?, from: ItemType?, copied: Boolean = false) {
+    val name = TextFieldState(from?.name.orEmpty() + if (copied) " copy" else "")
+    var icon by mutableStateOf(from?.icon ?: "id")
+    val fields = mutableStateListOf<FieldSpec>().apply { addAll(from?.fields.orEmpty()) }
+    private val before = snapshot()
+    val changed get() = snapshot() != before
+    private fun snapshot() = Triple(name.typed, icon, fields.toList())
+
+    fun addField(name: String, kind: FieldKind): String? {
+        val n = name.trim()
+        return fieldProblem(n, fields.map { it.name }, fields.size, "This type") ?: run { fields += FieldSpec(n, kind); null }
+    }
+}
+
+private fun fieldProblem(name: String, taken: List<String>, count: Int, where: String) = when {
+    name.isEmpty() -> "Give the field a name."
+    (taken + listOf("Title", "Notes")).any { it.equals(name, ignoreCase = true) } -> "$where already has a field with that name."
+    count >= Items.MAX_EXTRA -> "You can add up to ${Items.MAX_EXTRA} fields."
+    else -> null
+}
+
 /** The form being filled in. Lives in memory only, and is cleared when it closes or the vault locks. */
 class Draft(val type: ItemType, val item: OpenItem? = null) {
     /** Uses the type as it was saved with the item when that type no longer exists (T8). */
-    constructor(item: OpenItem) : this(ItemTypes.find(item.content.typeId) ?: item.content.run { ItemType(typeId, typeName, icon, emptyList()) }, item)
+    constructor(item: OpenItem, own: List<ItemType>) : this(ItemTypes.find(item.content.typeId) ?: own.firstOrNull { it.id == item.content.typeId } ?: item.content.run { ItemType(typeId, typeName, icon, emptyList()) }, item)
 
     val title = TextFieldState(item?.content?.title.orEmpty())
     val notes = TextFieldState(item?.content?.notes.orEmpty())
@@ -60,12 +82,7 @@ class Draft(val type: ItemType, val item: OpenItem? = null) {
     /** Returns what is wrong, or null once the field is added (T6). */
     fun addField(name: String, kind: FieldKind): String? {
         val n = name.trim()
-        return when {
-            n.isEmpty() -> "Give the field a name."
-            (fields.map { it.spec.name } + listOf("Title", "Notes")).any { it.equals(n, ignoreCase = true) } -> "This item already has a field with that name."
-            fields.count { it.extra } >= Items.MAX_EXTRA -> "You can add up to ${Items.MAX_EXTRA} fields."
-            else -> { fields += DraftField(FieldSpec(n, kind), "", true); null }
-        }
+        return fieldProblem(n, fields.map { it.spec.name }, fields.count { it.extra }, "This item") ?: run { fields += DraftField(FieldSpec(n, kind), "", true); null }
     }
 
     fun clear() = (fields.map { it.text } + title + notes + nickname).forEach { it.clearText() }

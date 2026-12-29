@@ -233,7 +233,36 @@ class Items(private val vault: Vault, private val store: ItemStore, private val 
         store.saveItem(r.copy(itemKey = Crypto.seal(key, item.key.raw(), keyCtx(r.id, ItemLock.FINGERPRINT_UNIQUE)), fingerprintId = vault.savedHeader.fingerprintUniqueId))
     }
 
-    private fun sharedFingerprintKey(mlk: Key256) = vault.savedHeader.fingerprintItemKeyBackup?.let { Key256.of(Crypto.open(mlk, it, SHARED)) }
+    internal fun sharedFingerprintKey(mlk: Key256) = vault.savedHeader.fingerprintItemKeyBackup?.let { Key256.of(Crypto.open(mlk, it, SHARED)) }
+
+    internal fun sealShared(mlk: Key256, fk: Key256) = Crypto.seal(mlk, fk.raw(), SHARED)
+
+    // ---- backup ----
+
+    /** Throws [WrongKeyException] when the item couldn't be restored. Contents behind a unique key can't be checked without that key. */
+    internal fun verify(r: ItemRecord, vk: Key256, mlk: Key256, fk: Key256?) {
+        Codec.summary(r.id, openWiped(vk, r.summary, ctx(r.id, SUMMARY)))
+        val lock = lockOf(r)
+        if (lock.uniqueKey) { Crypto.open(vk, unique(r), ctx(r.id, OUTER)); if (r.salt == null || r.kdf == null) throw WrongKeyException(); return }
+        val key = unwrap(by(lock, vk, mlk, fk), r.itemKey, r)
+        try { Codec.contents(openWiped(key, r.contents, ctx(r.id, CONTENTS))) } finally { key.wipe() }
+    }
+
+    /** Takes an item out of a backup's keys and puts it behind this phone's. The item's own key, and a unique key around it, stay as they are. */
+    internal fun relock(r: ItemRecord, b: OpenBackup, vk: Key256, mlk: Key256, fk: Key256?): ItemRecord {
+        val lock = lockOf(r)
+        val summary = sealWiped(vk, Crypto.open(b.vaultKey, r.summary, ctx(r.id, SUMMARY)), ctx(r.id, SUMMARY))
+        val new = r.copy(summary = summary, fingerprintId = null, attempts = Attempts())
+        if (lock.uniqueKey) {
+            val outer = Crypto.seal(vk, Crypto.open(b.vaultKey, unique(r), ctx(r.id, OUTER)), ctx(r.id, OUTER))
+            return if (lock == ItemLock.UNIQUE) new.copy(itemKey = outer) else new.copy(itemKey = ByteArray(0), backupKey = outer)
+        }
+        return new.copy(itemKey = sealWiped(by(lock, vk, mlk, fk), Crypto.open(by(lock, b.vaultKey, b.masterLockKey, b.fingerprintKey), r.itemKey, keyCtx(r.id, lock)), keyCtx(r.id, lock)))
+    }
+
+    private fun unique(r: ItemRecord) = (if (r.lock == ItemLock.UNIQUE.code) r.itemKey else r.backupKey) ?: throw WrongKeyException()
+    private fun by(lock: ItemLock, vk: Key256, mlk: Key256, fk: Key256?) = when (lock) { ItemLock.STANDARD -> vk; ItemLock.MASTER -> mlk; else -> fk ?: throw WrongKeyException() }
+    internal fun forgetWaits() = waits.clear()
 
     // ---- choosing a lock and saving ----
 
@@ -326,10 +355,10 @@ class Items(private val vault: Vault, private val store: ItemStore, private val 
 }
 
 /** Decrypted bytes that are cleared as soon as they have been read (S16). */
-private fun interface Opened { fun bytes(read: (ByteArray) -> Any): Any }
+internal fun interface Opened { fun bytes(read: (ByteArray) -> Any): Any }
 
 /** Turns items into bytes and back. Starts with a version, so later versions can read older items (S11). */
-private object Codec {
+internal object Codec {
     private const val VERSION = 1
 
     fun summary(c: ItemContent, hidden: Boolean, nickname: String) = write {
@@ -350,6 +379,14 @@ private object Codec {
     fun contents(from: Opened): ItemContent = read(from) {
         val title = text(); val typeId = text(); val typeName = text(); val icon = text(); val notes = text()
         ItemContent(title, typeId, typeName, icon, List(readInt()) { Field(text(), FieldKind.of(text()), text(), readBoolean()) }, notes)
+    }
+
+    fun type(t: ItemType) = write {
+        text(t.name); text(t.icon); writeInt(t.fields.size)
+        t.fields.forEach { f -> text(f.name); text(f.kind.code); writeBoolean(f.required); writeBoolean(f.more); writeInt(f.choices.size); f.choices.forEach { text(it) } }
+    }
+    fun type(id: String, plain: ByteArray): ItemType = read({ it(plain) }) {
+        ItemType(id, text(), text(), List(readInt()) { FieldSpec(text(), FieldKind.of(text()), readBoolean(), readBoolean(), List(readInt()) { text() }) })
     }
 
     private fun write(body: DataOutputStream.() -> Unit): ByteArray =

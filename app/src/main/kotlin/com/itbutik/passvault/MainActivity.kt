@@ -8,6 +8,7 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -17,7 +18,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.itbutik.passvault.core.Crypto
 import com.itbutik.passvault.core.KdfParams
+import com.itbutik.passvault.device.AndroidFiles
 import com.itbutik.passvault.device.AndroidFingerprint
+import com.itbutik.passvault.device.DocumentFile
 import com.itbutik.passvault.device.looksRooted
 import com.itbutik.passvault.ui.AppScreens
 import com.itbutik.passvault.ui.TestTools
@@ -28,8 +31,12 @@ import kotlinx.coroutines.withContext
 class MainActivity : FragmentActivity() {
     private val app get() = application as PassVaultApp
     private val model: AppModel by viewModels {
-        viewModelFactory { initializer { AppModel(app.vault, app.items, Dispatchers.Default, app.clipboard::copy, looksRooted()).apply { start(app::load, app.locked) } } }
+        viewModelFactory { initializer { AppModel(app.vault, app.items, app.types, app.backups, Dispatchers.Default, app.clipboard::copy, app::eraseEverything, looksRooted()).apply { start(app::load, app.locked) } } }
     }
+
+    private val files by lazy { AndroidFiles(newFile, oldFile) }
+    private val newFile = registerForActivityResult(ActivityResultContracts.CreateDocument(AndroidFiles.TYPE)) { model.savePicked(it?.let { uri -> DocumentFile(contentResolver, uri) }) }
+    private val oldFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { model.openPicked(it?.let { uri -> DocumentFile(contentResolver, uri) }) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +47,7 @@ class MainActivity : FragmentActivity() {
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         model.fingerprint = AndroidFingerprint(this)
+        model.files = files
         setContent {
             val ui by model.ui.collectAsState()
             BackHandler(enabled = ui.sheet != null || ui.busy || ui.screen.back != null) { model.back() }
@@ -51,7 +59,7 @@ class MainActivity : FragmentActivity() {
     override fun onPause() { model.onPause(); super.onPause() }
     override fun onStop() { if (!isChangingConfigurations) model.onLeave(); super.onStop() }
     override fun onUserInteraction() { super.onUserInteraction(); model.touched() }
-    override fun onDestroy() { model.fingerprint = null; super.onDestroy() }
+    override fun onDestroy() { model.fingerprint = null; model.files = null; super.onDestroy() }
 
     /** S18. Only test builds can turn this off, from their hidden test tools. */
     private fun blockScreenshots() {
@@ -77,7 +85,7 @@ class MainActivity : FragmentActivity() {
         }
 
         override fun eraseVault() {
-            lifecycleScope.launch { withContext(Dispatchers.Default) { app.eraseForTesting() }; model.go(Screen.WELCOME) }
+            lifecycleScope.launch { withContext(Dispatchers.Default) { app.eraseEverything() }; model.go(Screen.WELCOME) }
         }
     }
 }

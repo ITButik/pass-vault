@@ -11,7 +11,9 @@ import android.os.SystemClock
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.itbutik.passvault.core.Backups
 import com.itbutik.passvault.core.Items
+import com.itbutik.passvault.core.Types
 import com.itbutik.passvault.core.Vault
 import com.itbutik.passvault.device.AndroidClock
 import com.itbutik.passvault.device.Clipboard
@@ -30,6 +32,8 @@ class PassVaultApp : Application() {
     private val store by lazy { RoomVaultStore.open(this) }
     val vault by lazy { Vault(store, hardware, AndroidClock(this)) }
     val items by lazy { Items(vault, store) }
+    val types by lazy { Types(vault, store) }
+    val backups by lazy { Backups(vault, items, store, store, store) }
     val clipboard by lazy { Clipboard(this) }
 
     /** Fires each time the vault has been locked. */
@@ -41,10 +45,9 @@ class PassVaultApp : Application() {
     fun lock() { scope.launch { lockNow() } }
     private fun lockNow() { vault.lock(); locked.tryEmit(Unit) }
 
-    /** Test builds only: start again from first launch. */
-    fun eraseForTesting() {
-        check(BuildConfig.TEST_TOOLS)
-        vault.lock(); store.eraseAll(); hardware.delete(); FingerprintKey.deleteAll()
+    /** F22: back to first launch, with nothing left behind. */
+    fun eraseEverything() {
+        vault.lock(); store.eraseAll(); hardware.delete(); FingerprintKey.deleteAll(); clipboard.clearNow()
     }
 
     override fun onCreate() {
