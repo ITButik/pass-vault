@@ -20,4 +20,4 @@ Pass Vault is made by Khushboo Kumari.
 
 **Changes.** If this policy changes, the new version will be on this page with a new date.
 
-**Contact:** khushaboo.shashi.2026@gmail.com
+**Contact:** khushboo.shashi.2026@gmail.com
