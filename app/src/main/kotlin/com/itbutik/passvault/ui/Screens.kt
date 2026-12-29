@@ -1,6 +1,10 @@
 package com.itbutik.passvault.ui
 
+import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.background
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +30,7 @@ import com.itbutik.passvault.Screen
 import com.itbutik.passvault.Sheet
 import com.itbutik.passvault.Ui
 import com.itbutik.passvault.core.Rules
+import com.itbutik.passvault.typed
 import kotlinx.coroutines.delay
 
 /** Hidden tools, present in test builds only. */
@@ -38,7 +43,7 @@ interface TestTools {
 private const val FACE_NOTE = "Your phone checks the finger. If your phone also accepts your face, remove face unlock in the phone’s settings to allow fingerprint only."
 
 @Composable
-fun AppScreens(ui: Ui, model: AppModel, lock: () -> Unit, tools: TestTools?) = Backdrop {
+fun AppScreens(ui: Ui, model: AppModel, lock: () -> Unit, tools: TestTools?) = PrivateKeyboard { Backdrop {
     Box(if (ui.sheet != null) Modifier.clearAndSetSemantics {} else Modifier) {
         key(ui.screen) {
             when (ui.screen) {
@@ -50,7 +55,10 @@ fun AppScreens(ui: Ui, model: AppModel, lock: () -> Unit, tools: TestTools?) = B
                 Screen.UNLOCK -> Unlock(ui, model)
                 Screen.RECOVER -> Recover(ui, model)
                 Screen.RECOVER_MASTER -> RecoverMaster(ui, model)
-                Screen.HOME -> Home(model, lock)
+                Screen.HOME -> ItemList(ui, model, lock)
+                Screen.CHOOSE_TYPE -> ChooseType(model)
+                Screen.EDIT_ITEM -> ui.draft?.let { ItemForm(it, ui, model) }
+                Screen.ITEM -> ui.open?.let { ItemDetails(it, model) }
                 Screen.SETTINGS -> Settings(ui, model, tools)
                 Screen.CHANGE_MASTER -> ChangeMaster(ui, model)
                 Screen.CHANGE_RECOVERY -> ChangeRecovery(ui, model)
@@ -62,15 +70,24 @@ fun AppScreens(ui: Ui, model: AppModel, lock: () -> Unit, tools: TestTools?) = B
         ui.message?.let { Text(it, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF1B1E26)).padding(16.dp, 14.dp), weight = FontWeight.SemiBold, color = Color.White) }
     }
 }
+}
+
+/** S19: asks the keyboard not to learn from anything typed in the app. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun PrivateKeyboard(content: @Composable () -> Unit) = InterceptPlatformTextInput({ request, next ->
+    next.startInputMethod(object : PlatformTextInputMethodRequest {
+        override fun createInputConnection(outAttributes: EditorInfo) = request.createInputConnection(outAttributes).also { outAttributes.imeOptions = outAttributes.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
+    })
+}, content)
 
 /** A typed secret that is cleared when its screen closes. */
 @Composable
-private fun rememberSecret(): TextFieldState {
+internal fun rememberSecret(): TextFieldState {
     val s = remember { TextFieldState() }
     DisposableEffect(s) { onDispose { s.clearText() } }
     return s
 }
-private val TextFieldState.typed get() = text.toString()
 
 @Composable
 private fun Welcome(m: AppModel) = Page("Pass Vault", footer = { Btn("Get started") { m.go(Screen.NEW_MASTER) } }) {
@@ -200,15 +217,6 @@ private fun RecoverMaster(ui: Ui, m: AppModel) {
     }
 }
 
-@Composable
-private fun Home(m: AppModel, lock: () -> Unit) = Page("Pass Vault", actions = {
-    IconBtn(Glyph.LOCK, "Lock now", lock); IconBtn(Glyph.SETTINGS, "Settings") { m.go(Screen.SETTINGS) }
-}) {
-    GlassLock(Modifier.align(Alignment.CenterHorizontally).padding(top = 30.dp))
-    Heading("Your vault is open", Modifier.fillMaxWidth().padding(vertical = 10.dp), TextAlign.Center, 26.sp)
-    Text("Adding items comes in the next build. For now, try locking, unlocking and the settings.", Modifier.fillMaxWidth(), color = LocalPalette.current.muted, align = TextAlign.Center)
-}
-
 private val AUTO_LOCK = listOf(0L to "Immediately", 60_000L to "1 minute", 300_000L to "5 minutes", 900_000L to "15 minutes")
 
 @Composable
@@ -289,5 +297,6 @@ private fun Sheets(sheet: Sheet, ui: Ui, m: AppModel, tools: TestTools?) {
             }
             Btn("Erase this test vault", look = Look.SECOND, onClick = tools::eraseVault)
         }
+        Sheet.UNSAVED, Sheet.ADD_FIELD, Sheet.DELETE_ITEM, Sheet.DAMAGED -> ItemSheets(sheet, ui, m)
     }
 }

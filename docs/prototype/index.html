@@ -130,7 +130,7 @@ p{margin:0 0 14px}.mut{color:var(--mut)}.sm{font-size:calc(14px*var(--t))}
 </style></head><body>
 <div id="bar"><span>Prototype · sample data</span><button id="col"></button><button id="menu" aria-expanded="false">Screens</button></div>
 <nav id="idx" aria-label="All screens"></nav>
-<div id="wrap"><div class="app c-frost h-open" id="app"><div id="view" style="display:contents"></div><div id="pop"></div><div id="toast" role="status"></div></div></div>
+<div id="wrap"><div class="app c-frost h-centre" id="app"><div id="view" style="display:contents"></div><div id="pop"></div><div id="toast" role="status"></div></div></div>
 <script>
 {
 const $=(s,r=document)=>r.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -316,7 +316,7 @@ const G=[
 ['Item locks',[['Fingerprint','lk1:1'],['Master password','lk1:2'],['Unique key','lk1:7'],['Hidden item','lk1:8'],['Choose a unique key','ukdemo']]],
 ['Settings and data',[['Settings','go:app-settings'],['Change password','go:change-password'],['Change recovery code','go:change-code'],['Your own types','go:types'],['Edit a type','type:car'],['Backup','go:backup'],['Restore','go:restore'],['Delete everything','go:delete-everything']]]];
 Object.assign(A,{empty(){S.items=[];go('list')},see(n){S.cur=+n;go('item')},see2(){S.cur=7;S.d=null;go('change-lock')},lk1(n){go('list');openItem(n)},ukdemo(){A.new('note');setkey(0,shut)}});
-let dark=null,pal='frost',top='open';const H={open:['Open','No box. A larger title sits straight on the background, with plain icons.'],large:['Large title','A big title under the icons. It shrinks to one line as you scroll.'],centre:['Centred','Title in the middle. Only the real buttons are round glass.'],edge:['Full-width bar','Frosted glass from edge to edge, with a thin line below.'],now:['As now','The floating box in the app today.']};
+let dark=null,pal='frost',top='centre';const H={open:['Open','No box. A larger title sits straight on the background, with plain icons.'],large:['Large title','A big title under the icons. It shrinks to one line as you scroll.'],centre:['Centred','Title in the middle. Only the real buttons are round glass.'],edge:['Full-width bar','Frosted glass from edge to edge, with a thin line below.'],now:['As now','The floating box in the app today.']};
 const head=k=>{$('#app').classList.replace('h-'+top,'h-'+k);top=k;$('#col').textContent='Header: '+H[k][0];draw(1)};
 const C={frost:'Frost',sky:'Sky',glacier:'Glacier',iris:'Iris',dusk:'Dusk',sage:'Sage',mint:'Mint',olive:'Olive',fern:'Fern',meadow:'Meadow'};
 const paint=k=>{$('#app').classList.replace('c-'+pal,'c-'+k);pal=k;index()};
@@ -341,7 +341,7 @@ if(t.id==='n1'){const n=t.value.length,s=n<12?(n?1:0):n<16?2:n<20?3:4;document.q
 if(d.t){const a=$('#app').classList;if(d.t==='dk'){dark=t.checked;a.toggle('dk',dark);a.toggle('lt',!dark);index()}if(d.t==='big'){a.toggle('big',t.checked);draw()}if(d.t==='nofp'){S.nofp=t.checked;draw()}}});
 document.addEventListener('change',e=>{const n=e.target.dataset.v,c=checks[n];if(c){const r=e.target.value?c(e.target.value):true;$(`[data-w="${n}"]`).textContent=r===true?'':r}});
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==S.scr)go(h)});
-const start=d=>{paint('dusk');const h=location.hash.slice(1);if(d?.scr&&V[d.scr])S.scr=d.scr;else if(V[h])S.scr=h;else S.scr='list';head(H[d?.top]?d.top:'open')};
+const start=d=>{paint('dusk');const h=location.hash.slice(1);if(d?.scr&&V[d.scr])S.scr=d.scr;else if(V[h])S.scr=h;else S.scr='list';head(H[d?.top]?d.top:'centre')};
 const hot=self.claude?.hot;hot?.snapshot?.(()=>({scr:S.scr,top}));hot?.ready?hot.ready(start):start(hot?.data??{});
 }
 </script></body></html>

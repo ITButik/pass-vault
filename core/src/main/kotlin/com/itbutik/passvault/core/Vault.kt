@@ -57,10 +57,10 @@ class Vault(
     private val clock: DeviceClock,
     private val kdf: KdfParams = KdfParams.DEFAULT,
 ) {
-    private var vaultKey: Key256? = null
+    @Volatile private var vaultKey: Key256? = null
 
     val exists: Boolean get() = store.header() != null
-    val isUnlocked: Boolean @Synchronized get() = vaultKey != null
+    val isUnlocked: Boolean get() = vaultKey != null
     val state: VaultState get() = store.state()
 
     @Synchronized
@@ -79,6 +79,10 @@ class Vault(
 
     @Synchronized
     fun unlock(master: CharArray): Attempt = tryMaster(master) { vk, mlk -> mlk.wipe(); keep(vk) }
+
+    /** Lends out the vault key. Locking waits until [use] is done, so the key is never cleared halfway. */
+    @Synchronized
+    internal fun <T> withVaultKey(use: (Key256) -> T): T = use(checkNotNull(vaultKey) { "Vault is locked" })
 
     @Synchronized
     fun lock() { vaultKey?.wipe(); vaultKey = null }

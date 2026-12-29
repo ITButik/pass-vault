@@ -8,16 +8,16 @@ An offline Android password vault. See [REQUIREMENTS.md](REQUIREMENTS.md) for wh
 1. On your phone, open [Latest test build](https://github.com/ITButik/pass-vault/releases/tag/test-latest) and tap `pass-vault-test.apk`.
 2. Open the downloaded file and allow the install. It appears as **Pass Vault Test**.
 
-## How to test (phase 1)
-- [ ] Set up: master password, recovery code, fingerprint.
-- [ ] Tap the lock button, then unlock by fingerprint and by password.
-- [ ] Type a wrong password 5 times. You should have to wait 30 seconds, even after closing the app.
-- [ ] Use the recovery code to set a new master password.
-- [ ] Turn the screen off and on. The app should be locked.
-- [ ] Leave the app for over a minute. It should be locked.
-- [ ] Restart the phone. The app should ask for the master password, not a fingerprint.
-- [ ] Try to take a screenshot. It should be blocked.
-- [ ] Try the phone's dark mode.
-- [ ] Settings: tap the version line 7 times to open the test tools, then **Password check speed**. The goal is under 2 seconds.
+## How to test (phase 2)
+- [ ] Install over the earlier build. Your master password should still open the vault.
+- [ ] Add one item of each type.
+- [ ] Type a wrong card number or expiry month. The app should warn you but still let you save.
+- [ ] Add your own field to an item with **Add another field**.
+- [ ] Search by title, and filter by type.
+- [ ] Turn on **Hide title** for an item. Its real title shouldn't appear in the list or in search.
+- [ ] Copy a password and paste it in another app. After 30 seconds, pasting should give nothing.
+- [ ] Edit an item, then go back without saving. The app should ask what to do.
+- [ ] Open an item, leave the app and return. The item should be closed.
+- [ ] Delete an item.
 
 To send a feedback screenshot, first turn on **Allow screenshots** in the test tools.

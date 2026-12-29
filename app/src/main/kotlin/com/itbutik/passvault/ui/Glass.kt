@@ -71,10 +71,13 @@ private val LocalStage = staticCompositionLocalOf { Stage() }
 class Stage { var size by mutableStateOf(IntSize.Zero); var origin by mutableStateOf(Offset.Zero) }
 
 /** Draws the backdrop's circles. [soft] fades their edges, which is what frosted glass does to them. */
-private fun DrawScope.shapes(p: Palette, stage: Size, soft: Float, alpha: Float) {
+private fun DrawScope.shapes(p: Palette, stage: Size, soft: Float, alpha: Float, at: Offset = Offset.Zero) {
     fun circle(x: Float, y: Float, share: Float, color: Color) {
         val c = Offset(stage.width * x, stage.height * y)
         val r = share * hypot(max(c.x, stage.width - c.x), max(c.y, stage.height - c.y))
+        // Skips circles that don't touch this piece of glass, so long lists stay smooth.
+        val near = Offset((c.x - at.x).coerceIn(0f, size.width), (c.y - at.y).coerceIn(0f, size.height)) + at - c
+        if (near.getDistance() > r + soft) return
         if (soft == 0f) drawCircle(color, r, c)
         else {
             val outer = r + soft
@@ -108,7 +111,7 @@ fun Modifier.glass(shape: Shape, fill: Color? = null, edge: Color? = null): Modi
         val here = (at?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero) - stage.origin
         drawRect(p.ground)
         drawContext.canvas.save(); drawContext.transform.translate(-here.x, -here.y)
-        shapes(p, Size(stage.size.width.toFloat(), stage.size.height.toFloat()), 26.dp.toPx(), p.behind)
+        shapes(p, Size(stage.size.width.toFloat(), stage.size.height.toFloat()), 26.dp.toPx(), p.behind, here)
         drawContext.canvas.restore()
         drawRect(fill ?: p.veil)
         drawOutline(shape.createOutline(size, layoutDirection, this), edge ?: p.edge, style = Stroke(2.dp.toPx()))
@@ -126,7 +129,20 @@ enum class Glyph(val data: String) {
     KEY("M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0 -8z M11 12l8 -8 M15.5 7.5l3 3"),
     CLOCK("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0 -18z M12 7v5l3 2"), BACKUP("M12 15V4M8 8l4 -4 4 4M4 14v6h16v-6"),
     WARN("M12 4l9 16H3z M12 10v4 M12 17h0.01"), INFO("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0 -18z M12 11v5 M12 8h0.01"),
-    PHONE("M7 3h10v18H7z M11 18h2"),
+    PHONE("M7 3h10v18H7z M11 18h2"), OPEN("M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 6.8 -1.2"),
+    PLUS("M12 5v14M5 12h14"), FIND("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0 -14z M16 16l4.5 4.5"),
+    COPY("M9 9h11v11H9z M5 15H4V4h11v1"), EDIT("M4 20l1 -4.5L16 4.5l3.5 3.5L8.5 19z M14 6.5l3.5 3.5"),
+    BIN("M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1 -13 M10 11v5 M14 11v5"),
+    GLOBE("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0 -18z M3 12h18 M12 3c3 3 3.5 6 3.5 9s-0.5 6 -3.5 9c-3 -3 -3.5 -6 -3.5 -9S9 6 12 3"),
+    MAIL("M3 6h18v13H3z M3 7l9 7 9 -7"), BANK("M3 10l9 -6 9 6z M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"),
+    CARD("M3 6h18v13H3z M3 10h18M6 15h4"), UPI("M7 3h10v18H7z M11 18h2M10 8h4M10 11h4M12 8v6"),
+    WIFI("M2.5 9a14 14 0 0 1 19 0 M6 13a9 9 0 0 1 12 0 M9 16.5a4.5 4.5 0 0 1 6 0 M12 20h0.01"),
+    NOTE("M5 3h10l4 4v14H5z M9 11h6M9 15h6");
+
+    companion object {
+        /** The icon saved with an item type. */
+        fun ofType(icon: String) = when (icon) { "globe" -> GLOBE; "mail" -> MAIL; "bank" -> BANK; "card" -> CARD; "upi" -> UPI; "wifi" -> WIFI; else -> NOTE }
+    }
 }
 
 @Composable

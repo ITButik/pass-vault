@@ -2,7 +2,15 @@ package com.itbutik.passvault
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import com.itbutik.passvault.core.Attempt
+import com.itbutik.passvault.core.Field
+import com.itbutik.passvault.core.FieldKind
+import com.itbutik.passvault.core.ItemType
+import com.itbutik.passvault.core.Items
+import com.itbutik.passvault.core.ListedItem
+import com.itbutik.passvault.core.OpenItem
 import com.itbutik.passvault.core.Rules
 import com.itbutik.passvault.core.Vault
 import kotlinx.coroutines.CoroutineDispatcher
@@ -27,20 +35,26 @@ interface FingerprintPort {
 enum class Screen(val back: Screen? = null) {
     LOADING, WELCOME, NEW_MASTER(WELCOME), NEW_RECOVERY(NEW_MASTER), SETUP_FINGERPRINT,
     UNLOCK, RECOVER(UNLOCK), RECOVER_MASTER(UNLOCK),
-    HOME, SETTINGS(HOME), CHANGE_MASTER(SETTINGS), CHANGE_RECOVERY(SETTINGS);
+    HOME, CHOOSE_TYPE(HOME), EDIT_ITEM(HOME), ITEM(HOME), SETTINGS(HOME), CHANGE_MASTER(SETTINGS), CHANGE_RECOVERY(SETTINGS);
 
-    val needsOpenVault get() = this in setOf(SETUP_FINGERPRINT, HOME, SETTINGS, CHANGE_MASTER, CHANGE_RECOVERY)
+    val needsOpenVault get() = this !in setOf(LOADING, WELCOME, NEW_MASTER, NEW_RECOVERY, UNLOCK, RECOVER, RECOVER_MASTER)
 }
-enum class Sheet { ROOTED, FINGERPRINT_CHANGED, TURN_ON_FINGERPRINT, AUTO_LOCK, TEST_TOOLS }
+enum class Sheet { ROOTED, FINGERPRINT_CHANGED, TURN_ON_FINGERPRINT, AUTO_LOCK, TEST_TOOLS, UNSAVED, ADD_FIELD, DELETE_ITEM, DAMAGED }
 
 data class Ui(
     val screen: Screen = Screen.LOADING, val sheet: Sheet? = null,
     val busy: Boolean = false, val finished: Int = 0, val error: String? = null, val message: String? = null,
     val fingerprint: FingerprintStatus = FingerprintStatus.UNAVAILABLE,
     val fingerprintOn: Boolean = false, val fingerprintUsable: Boolean = false, val autoLockMs: Long = 60_000,
+    /** Null until the list has been read. */
+    val items: List<ListedItem>? = null, val filter: String? = null,
+    val open: OpenItem? = null, val draft: Draft? = null,
 )
 
-class AppModel(private val vault: Vault, private val work: CoroutineDispatcher, private val rooted: Boolean = false) : ViewModel() {
+class AppModel(
+    private val vault: Vault, private val items: Items, private val work: CoroutineDispatcher,
+    private val copyText: (text: String, secret: Boolean) -> Unit, private val rooted: Boolean = false,
+) : ViewModel() {
     private val state = MutableStateFlow(Ui())
     val ui: StateFlow<Ui> = state
     var fingerprint: FingerprintPort? = null
@@ -50,6 +64,9 @@ class AppModel(private val vault: Vault, private val work: CoroutineDispatcher, 
     private var askedOnce = false
     private var inFront = false
     private var lockedByHand = false
+    private var idleJob: Job? = null
+    private var damagedId: String? = null
+    val search = TextFieldState()
 
     fun start(load: () -> Unit, locked: Flow<Unit>) {
         viewModelScope.launch {
@@ -78,10 +95,17 @@ class AppModel(private val vault: Vault, private val work: CoroutineDispatcher, 
 
     private fun home() = when { !vault.exists -> Screen.WELCOME; vault.isUnlocked -> Screen.HOME; else -> Screen.UNLOCK }
 
-    fun go(screen: Screen) {
+    fun go(target: Screen) {
+        // The vault may have been locked while something was being saved or opened.
+        val screen = if (target.needsOpenVault && !vault.isUnlocked) Screen.UNLOCK else target
+        if (screen != Screen.EDIT_ITEM) { state.value.draft?.clear(); state.update { it.copy(draft = null) } }
+        if (screen != Screen.EDIT_ITEM && screen != Screen.ITEM) state.update { it.copy(open = null) }
+        if (!screen.needsOpenVault) { search.clearText(); state.update { it.copy(items = null, filter = null) } }
         if (screen == Screen.WELCOME || screen == Screen.UNLOCK || screen == Screen.HOME) forget()
         state.update { it.copy(screen = screen, sheet = null, error = null, message = null) }
         refresh()
+        touched()
+        if (screen == Screen.HOME) loadItems()
     }
 
     /** False when there is nothing to go back to, so Android closes the app. */
@@ -89,6 +113,7 @@ class AppModel(private val vault: Vault, private val work: CoroutineDispatcher, 
         val s = state.value
         if (s.busy) return true
         if (s.sheet != null) { closeSheet(); return true }
+        if (s.screen == Screen.EDIT_ITEM) { if (s.draft?.changed == true) show(Sheet.UNSAVED) else leaveForm(); return true }
         go(s.screen.back ?: return false)
         return true
     }
@@ -158,6 +183,79 @@ class AppModel(private val vault: Vault, private val work: CoroutineDispatcher, 
         val code = pendingCode ?: return go(Screen.RECOVER)
         attempt(CODE, { vault.recover(code, first.toCharArray()) }) { go(Screen.HOME); say("Master password changed") }
     }
+
+    // ---- items ----
+
+    private fun loadItems() {
+        viewModelScope.launch {
+            val list = withContext(work) { runCatching { items.list() }.getOrNull() } ?: return@launch
+            if (vault.isUnlocked) state.update { it.copy(items = list) }
+        }
+    }
+
+    fun filter(typeId: String?) = state.update { it.copy(filter = typeId) }
+
+    fun openItem(id: String) = busy({ runCatching { items.open(id) } }) { r ->
+        val item = r.getOrNull()
+        when {
+            !vault.isUnlocked -> {}
+            item != null -> { state.update { it.copy(open = item) }; go(Screen.ITEM) }
+            r.isFailure -> { damagedId = id; show(Sheet.DAMAGED) }
+            else -> go(Screen.HOME)
+        }
+    }
+
+    fun copy(field: Field) {
+        val text = if (field.kind == FieldKind.CARD) field.value.filter { it.isLetterOrDigit() } else field.value
+        copyText(text, field.kind.secret)
+        say(if (field.kind.secret) "${field.name} copied. Clears in 30 seconds." else "${field.name} copied")
+    }
+
+    fun newItem(type: ItemType) = startForm(Draft(type))
+    fun editItem() { startForm(Draft(state.value.open ?: return)) }
+    private fun startForm(draft: Draft) { go(Screen.EDIT_ITEM); state.update { it.copy(draft = draft) } }
+
+    /** Closes the form without saving. */
+    fun leaveForm() = go(if (state.value.open != null) Screen.ITEM else Screen.CHOOSE_TYPE)
+
+    fun addField(name: String, kind: FieldKind) {
+        val problem = state.value.draft?.addField(name, kind)
+        if (problem == null) closeSheet() else fail(problem)
+    }
+
+    fun saveItem() {
+        val d = state.value.draft ?: return
+        closeSheet()
+        d.missing()?.let { return fail("Add $it before saving.") }
+        val content = d.content(); val hidden = d.hidden; val nickname = d.nickname.typed
+        busy({ items.open(items.save(d.id, content, hidden, nickname)) }) { saved ->
+            state.update { it.copy(open = saved, filter = null) }
+            search.clearText()
+            if (d.id == null) { go(Screen.HOME); say("Item saved") } else { go(Screen.ITEM); say("Changes saved") }
+        }
+    }
+
+    fun deleteItem() {
+        val id = state.value.open?.id ?: damagedId ?: return
+        busy({ items.delete(id) }) { damagedId = null; go(Screen.HOME); say("Item deleted") }
+    }
+
+    /** The form changed, so an old error may no longer be true. */
+    fun typing() { fail(null); touched() }
+
+    /** L3: restarts the countdown that closes an open item. Call on every touch and key press. */
+    fun touched() {
+        idleJob?.cancel()
+        val editing = when (state.value.screen) { Screen.ITEM -> false; Screen.EDIT_ITEM -> true; else -> return }
+        idleJob = viewModelScope.launch {
+            delay(if (editing) EDIT_IDLE_MS else ITEM_IDLE_MS)
+            go(Screen.HOME)
+            say(if (editing) "Closed after 5 minutes without a touch. Unsaved changes weren’t kept." else "Item closed after 60 seconds without a touch")
+        }
+    }
+
+    /** L3: an open item closes when the app goes to the background. A form stays until the vault locks. */
+    fun onLeave() { if (state.value.screen == Screen.ITEM) go(Screen.HOME) }
 
     // ---- settings ----
 
@@ -232,9 +330,11 @@ class AppModel(private val vault: Vault, private val work: CoroutineDispatcher, 
         }
     }
 
-    override fun onCleared() = forget()
+    override fun onCleared() { forget(); state.value.draft?.clear() }
 
     private companion object {
+        const val ITEM_IDLE_MS = 60_000L
+        const val EDIT_IDLE_MS = 300_000L
         const val MASTER = "master password"
         const val CODE = "recovery code"
         val MASTER_PROBLEMS = mapOf(

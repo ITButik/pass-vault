@@ -35,7 +35,12 @@ private const val CODE = "k7m2"
 class AppFlowTest {
     @get:Rule val rule = createComposeRule()
 
-    private class Store : VaultStore {
+    private class Store : VaultStore, ItemStore {
+        val rows = LinkedHashMap<String, ItemRecord>()
+        override fun heads() = rows.values.map { ItemHead(it.id, it.lock, it.summary) }
+        override fun item(id: String) = rows[id]
+        override fun saveItem(record: ItemRecord) { rows[record.id] = record }
+        override fun deleteItem(id: String) { rows.remove(id) }
         var h: VaultHeader? = null; var s = VaultState()
         override fun header() = h
         override fun saveHeader(header: VaultHeader) { h = header }
@@ -61,6 +66,8 @@ class AppFlowTest {
 
     private val store = Store(); private val clock = Clock(); private val finger = Finger()
     private val vault = Vault(store, Chip(), clock, KdfParams(64, 1, 1))
+    private val items = Items(vault, store)
+    private val copied = mutableListOf<Pair<String, Boolean>>()
     private val locked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private lateinit var model: AppModel
     private val tools = object : TestTools {
@@ -71,7 +78,7 @@ class AppFlowTest {
 
     private fun lock() { vault.lock(); locked.tryEmit(Unit) }
     private fun launch(textScale: Float = 1f) {
-        model = AppModel(vault, Dispatchers.Unconfined).apply { fingerprint = finger; start({ vault.onAppStart() }, locked); onResume() }
+        model = AppModel(vault, items, Dispatchers.Unconfined, { t, secret -> copied += t to secret }).apply { fingerprint = finger; start({ vault.onAppStart() }, locked); onResume() }
         rule.setContent {
             val ui by model.ui.collectAsState()
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textScale)) { AppScreens(ui, model, { model.lockNow(::lock) }, tools) }
@@ -86,6 +93,21 @@ class AppFlowTest {
         val b = rule.onRoot().captureToImage().asAndroidBitmap()
         File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+    private fun hidden(text: String) = rule.onAllNodes(hasText(text, substring = true)).assertCountEquals(0)
+    private fun back() { rule.runOnIdle { model.back() }; rule.waitForIdle() }
+    private fun idle(seconds: Long) { rule.waitForIdle(); org.robolectric.shadows.ShadowLooper.idleMainLooper(seconds, java.util.concurrent.TimeUnit.SECONDS); rule.waitForIdle() }
+    private fun content(title: String, type: String, vararg values: Pair<String, String>) = ItemTypes.find(type)!!.let { t -> ItemContent(title, t.id, t.name, t.icon, values.map { (n, v) -> Field(n, t.fields.first { it.name == n }.kind, v) }) }
+    private fun samples() {
+        ready(); vault.unlock(PW.toCharArray())
+        items.save(null, content("Home Wi-Fi", "wifi", "Network name" to "SampleHome_5G", "Password" to "chai-and-biscuits"))
+        items.save(null, content("Personal email", "email", "Email address" to "asha@example.com", "Password" to "Mango-River-42"))
+        items.save(null, content("Savings account", "bank", "Bank name" to "Example Bank", "Account number" to "000123456789", "IFSC" to "ABCD0123456", "Login password" to "Teal!Kite-88"))
+        items.save(null, content("Travel card", "card", "Card number" to "4111 1111 1111 1111", "Expiry (MM/YY)" to "08/29", "CVV" to "123"))
+        items.save(null, content("Electricity bill login", "login", "Username" to "asha.sample", "Password" to "Bright-Fan-309"))
+        items.save(null, content("Clinic portal", "note", "Note text" to "Sample hidden note."), hidden = true, nickname = "Blue folder")
+        vault.lock()
+    }
+    private fun openVault(scale: Float = 1f) { launch(scale); type("Master password", PW); tap("Unlock") }
     private val screen get() = model.ui.value.screen
 
     @Test fun setUpFromTheBeginning() {
@@ -97,7 +119,7 @@ class AppFlowTest {
         type("Recovery code", "1234"); type("Type the code again", "1234"); tap("Continue"); see("Too easy"); assertFalse(vault.exists)
         shot("03-recovery")
         type("Recovery code", CODE); type("Type the code again", CODE); tap("Continue"); shot("04-fingerprint")
-        tap("Turn on fingerprint"); assertEquals(Screen.HOME, screen); assertTrue(vault.fingerprintOn); shot("05-home")
+        tap("Turn on fingerprint"); assertEquals(Screen.HOME, screen); assertTrue(vault.fingerprintOn); see("Add your first item"); shot("05-home")
         tap("Lock now"); assertEquals(Screen.UNLOCK, screen); assertFalse(vault.isUnlocked)
         assertEquals("Lock now must not ask for a fingerprint straight away", 0, finger.asked); shot("06-unlock")
         tap("Use fingerprint"); assertTrue(vault.isUnlocked)
@@ -158,6 +180,91 @@ class AppFlowTest {
     @Test fun phoneWithoutFingerprint() {
         finger.status = FingerprintStatus.NOT_SET_UP; ready(); launch(); type("Master password", PW); tap("Unlock"); tap("Settings")
         see("No fingerprint is set up"); rule.onNode(isToggleable()).assertIsNotEnabled()
+    }
+
+    @Test fun addACardFromTheEmptyList() {
+        ready(); openVault(); tap("Add first item"); shot("40-types"); tap("Card")
+        tap("Save"); see("Add a title before saving."); type("Title", "Travel card"); tap("Save"); see("Add “Card number” before saving."); shot("41-form")
+        type("Card number", "4111111111111112"); hidden("Add “Card number”"); type("Expiry (MM/YY)", "1329"); type("CVV", "123")
+        see("card number doesn’t look right"); see("Banks generally advise"); hidden("Prepaid")
+        rule.onNodeWithContentDescription("Name on card").performClick(); see("Check the month and year"); shot("42-warnings")
+        type("Expiry (MM/YY)", "0829"); hidden("Check the month and year")
+        tap("More fields"); tap("Debit")
+        tap("Add another field"); shot("43-add-field"); tap("Add field"); see("Give the field a name"); type("Field name", "cvv"); tap("Add field"); see("already has a field")
+        type("Field name", "Limit ** note"); tap("Number"); tap("Add field"); type("Limit ** note", "5000")
+        tap("Save"); assertEquals(Screen.HOME, screen); see("Item saved"); see("Travel card")
+        tap("Travel card"); assertEquals(Screen.ITEM, screen); see("•••• •••• •••• 1112"); see("Debit"); see("Limit ** note"); hidden("4111111111111112"); see("08/29"); shot("44-details")
+        tap("Show CVV"); see("123"); tap("Hide CVV"); hidden("123")
+        tap("Copy CVV"); see("CVV copied. Clears in 30 seconds."); tap("Copy Expiry (MM/YY)"); assertEquals(listOf("123" to true, "08/29" to false), copied)
+    }
+
+    @Test fun everyTypeCanBeAddedWithAllItsFields() {
+        ready(); openVault()
+        for (t in ItemTypes.BUILT_IN) {
+            tap(if (store.rows.isEmpty()) "Add first item" else "Add"); tap(t.name); type("Title", "My ${t.id}")
+            if (t.fields.any { it.more }) tap("More fields")
+            t.fields.forEach { f -> if (f.choices.isNotEmpty()) tap(f.choices[0]) else type(f.name, when (f.kind) { FieldKind.EXPIRY -> "0829"; FieldKind.NUMBER, FieldKind.PIN, FieldKind.CARD -> "123456789012"; else -> "x ${f.name}" }) }
+            tap("Save"); assertEquals(t.name, Screen.HOME, screen)
+            val saved = items.open(items.list().first { it.title == "My ${t.id}" }.id)!!.content
+            assertEquals(t.fields.map { it.name }, saved.fields.map { it.name }); assertTrue(saved.fields.all { it.value.isNotBlank() })
+        }
+    }
+
+    @Test fun searchAndFilter() {
+        samples(); openVault(); shot("45-list")
+        for (t in listOf("Blue folder", "Electricity bill login", "Home Wi-Fi", "Personal email", "Savings account", "Travel card")) see(t)
+        hidden("Clinic")
+        type("Search titles", "clinic"); see("No titles match"); shot("46-none"); type("Search titles", "WI-F"); see("Home Wi-Fi"); hidden("Travel card"); tap("Clear search")
+        rule.onNode(hasText("Banking") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)).performClick(); rule.waitForIdle()
+        see("Savings account"); hidden("Home Wi-Fi"); hidden("Blue folder"); tap("All"); see("Blue folder")
+        tap("Blue folder"); see("Clinic portal"); hidden("Sample hidden note"); tap("Show Note text"); see("Sample hidden note.")
+    }
+
+    @Test fun editDiscardAndDelete() {
+        samples(); openVault(); tap("Travel card"); tap("Edit"); back(); assertEquals("nothing changed, so no question", Screen.ITEM, screen)
+        tap("Edit"); shot("47-edit"); type("Title", "Holiday card"); tap("Back"); see("Save your changes?"); shot("48-unsaved"); tap("Discard changes"); see("Travel card")
+        tap("Edit"); type("Title", "Holiday card"); tap("Hide title"); type("Nickname", "Red box"); back(); tap("Save"); see("Changes saved"); see("Holiday card")
+        back(); see("Red box"); hidden("Holiday card"); assertEquals(6, store.rows.size)
+        tap("Red box"); tap("Delete item"); shot("49-delete"); tap("Cancel"); assertEquals(6, store.rows.size)
+        tap("Delete item"); rule.onAllNodes(hasText("Delete item") and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
+        see("Item deleted"); hidden("Red box"); assertEquals(5, store.rows.size)
+    }
+
+    @Test fun openItemsCloseByThemselves() {
+        samples(); openVault(); tap("Home Wi-Fi"); idle(59); assertEquals(Screen.ITEM, screen)
+        rule.runOnIdle { model.touched() }; idle(59); assertEquals("a touch restarts the time", Screen.ITEM, screen); idle(2); assertEquals(Screen.HOME, screen); assertNull(model.ui.value.open)
+        tap("Home Wi-Fi"); rule.runOnIdle { model.onLeave() }; rule.waitForIdle(); assertEquals("leaving the app closes it", Screen.HOME, screen)
+        tap("Home Wi-Fi"); tap("Edit"); type("Title", "Changed"); rule.runOnIdle { model.onLeave() }; idle(290); assertEquals("a form stays", Screen.EDIT_ITEM, screen)
+        idle(11); assertEquals(Screen.HOME, screen); assertNull(model.ui.value.draft); see("Home Wi-Fi")
+    }
+
+    @Test fun lockingClearsItemsAndForms() {
+        samples(); openVault(); type("Search titles", "home"); tap("Home Wi-Fi"); tap("Edit"); type("Title", "Changed")
+        val draft = model.ui.value.draft!!; lock(); rule.waitForIdle()
+        assertEquals(Screen.UNLOCK, screen); val ui = model.ui.value
+        assertNull(ui.items); assertNull(ui.open); assertNull(ui.draft); assertEquals("", model.search.text.toString()); assertEquals("", draft.title.text.toString())
+        type("Master password", PW); tap("Unlock"); see("Home Wi-Fi"); see("Travel card"); hidden("Changed")
+    }
+
+    @Test fun damagedItemGivesAClearMessage() {
+        samples(); val r = store.rows.values.first(); store.rows[r.id] = ItemRecord(r.id, r.lock, r.createdAt, r.updatedAt, r.summary, r.itemKey, r.contents.clone().also { it[20] = (it[20] + 1).toByte() })
+        openVault(); tap("Home Wi-Fi"); see("damaged or was changed"); assertEquals(Screen.HOME, screen); shot("50-damaged"); tap("Delete this item"); assertEquals(5, store.rows.size); hidden("Home Wi-Fi")
+    }
+
+    @Test fun itemsInDarkMode() {
+        RuntimeEnvironment.setQualifiers("+night"); samples(); openVault(); shot("51-dark-list"); tap("Travel card"); shot("52-dark-details"); tap("Edit"); shot("53-dark-form"); back(); back(); tap("Add"); shot("54-dark-types")
+    }
+
+    @Test fun itemsWithVeryLargeText() {
+        RuntimeEnvironment.setQualifiers("+w360dp-h740dp"); samples(); openVault(2f); shot("55-big-list"); tap("Add"); shot("56-big-types"); tap("Banking"); shot("57-big-form"); back(); back()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Travel card")); tap("Travel card"); shot("58-big-details")
+    }
+
+    @Test fun thousandItemsShowAndFilter() {
+        ready(); vault.unlock(PW.toCharArray()); repeat(1000) { items.save(null, content("Item %04d".format(it), "login", "Password" to "x")) }; vault.lock()
+        openVault(); see("Item 0000"); hidden("Item 0999"); shot("59-long-list")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Item 0500")); shot("60-scrolled"); rule.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
+        type("Search titles", "0999"); see("Item 0999")
     }
 
     @Test fun darkMode() {

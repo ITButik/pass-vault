@@ -3,6 +3,7 @@ import re, subprocess, sys, time, xml.etree.ElementTree as ET
 
 APP = "com.itbutik.passvault.test"
 PW, PW2, CODE = "mangoRiver42x", "teacupViolin9", "k7m2"
+ITEM, SECRET = "SampleShop", "PapayaKite77"
 
 def adb(*a, check=True):
     try: return subprocess.run(["adb", *a], capture_output=True, text=True, check=check, timeout=60).stdout
@@ -79,21 +80,37 @@ if "SECURE" not in adb("shell", "dumpsys", "window", "windows"): fail("Screensho
 step("screenshots blocked")
 tap("Get started"); fill("Master password", PW); fill("Type it again", PW); tap("Continue")
 fill("Recovery code", CODE); fill("Type the code again", CODE); tap("Continue")
-see("No fingerprint is set up"); step("vault created"); tap("Continue"); see("Your vault is open")
+see("No fingerprint is set up"); step("vault created"); tap("Continue"); see("Add your first item")
+
+tap("Add first item"); tap("Login"); fill("Title", ITEM); fill("Username", "asha"); fill("Password", SECRET); tap("Save"); see(ITEM); step("item saved")
 
 adb("shell", "am", "force-stop", APP); start(); see("Unlock your vault"); step("locked after closing the app")
 fill("Master password", "wrongwrong11"); tap("Unlock"); see("4 tries left"); step("wrong password refused")
 fill("Master password", PW)  # added after the wrong one, so still wrong
 tap("Unlock"); see("3 tries left")
 adb("shell", "am", "force-stop", APP); start(); see("Unlock your vault")
-fill("Master password", PW); t = time.time(); tap("Unlock"); see("Your vault is open"); step(f"unlocked ({time.time()-t:.1f} s including test overhead)")
+fill("Master password", PW); t = time.time(); tap("Unlock"); see(ITEM); step(f"unlocked ({time.time()-t:.1f} s including test overhead)")
+
+tap(ITEM); see("Copy Password")
+if any(SECRET in t for t in texts(nodes())): fail("The password was visible before tapping Show")
+tap("Show Password"); see(SECRET); step("item opens and reveals its password")
+def paste(): tap("Search titles", True); adb("shell", "input", "keyevent", "279"); time.sleep(1); return any(SECRET in t for t in texts(nodes()))
+def clearing(): return "ClipboardCleaner" in adb("shell", "dumpsys jobscheduler | grep 'JOB #' | grep passvault || true")
+tap("Copy Password"); see("Clears in 30 seconds"); tap("Back")
+if not clearing(): fail("Clearing the clipboard wasn't scheduled")
+if not paste(): fail("The copied password couldn't be pasted")
+tap("Clear search"); hide_keyboard(); adb("shell", "input", "keyevent", "3"); time.sleep(35)
+if clearing(): fail("The clipboard wasn't cleared while the app was in the background")
+start(); see(ITEM)
+if paste(): fail("The copied password was still on the clipboard")
+hide_keyboard(); step("copied password cleared after 30 seconds")
 
 adb("shell", "input", "keyevent", "26"); time.sleep(3); adb("shell", "input", "keyevent", "224"); adb("shell", "wm", "dismiss-keyguard"); start()
 see("Unlock your vault"); step("locked when the screen turned off")
 tap("Forgot it? Use recovery code"); fill("Recovery code", CODE); tap("Continue"); see("Your code is correct")
-fill("New master password", PW2); fill("Type it again", PW2); tap("Continue"); see("Your vault is open"); step("recovery code set a new master password")
-tap("Lock now"); fill("Master password", PW2); tap("Unlock"); see("Your vault is open"); step("new password works")
+fill("New master password", PW2); fill("Type it again", PW2); tap("Continue"); see(ITEM); step("recovery code set a new master password")
+tap("Lock now"); fill("Master password", PW2); tap("Unlock"); see(ITEM); step("new password works")
 if adb("logcat", "-d", "-b", "crash", check=False).strip(): fail("The app crashed")
 log = adb("logcat", "-d", check=False)
-if any(s in log for s in (PW, PW2)): fail("A password was written to the phone's log")
+if any(s in log for s in (PW, PW2, SECRET, ITEM)): fail("A password was written to the phone's log")
 step("nothing private in the log")

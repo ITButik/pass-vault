@@ -1,6 +1,16 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.itbutik.passvault.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -21,6 +31,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,7 +69,8 @@ import androidx.compose.ui.unit.sp
 fun Text(
     text: String, modifier: Modifier = Modifier, size: TextUnit = 16.sp, weight: FontWeight = FontWeight.Normal,
     color: Color = LocalPalette.current.ink, align: TextAlign = TextAlign.Start,
-) = BasicText(rich(text), modifier, TextStyle(color = color, fontSize = size, lineHeight = size * 1.35f, fontWeight = weight, textAlign = align))
+    /** Shows **words** in bold. Only for the app's own text, never for what the user typed. */ rich: Boolean = false,
+) = BasicText(if (rich) rich(text) else AnnotatedString(text), modifier, TextStyle(color = color, fontSize = size, lineHeight = size * 1.35f, fontWeight = weight, textAlign = align))
 
 /** Text between ** marks is bold. */
 private fun rich(text: String): AnnotatedString = buildAnnotatedString {
@@ -64,16 +84,16 @@ fun Hint(text: String, modifier: Modifier = Modifier) = Text(text, modifier, 14.
 fun Heading(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start, size: TextUnit = 18.sp) =
     Text(text, modifier.semantics { heading() }, size, FontWeight.Bold, align = align)
 
-enum class Look { MAIN, SECOND, LINK }
+enum class Look { MAIN, SECOND, LINK, DANGER }
 
 @Composable
 fun Btn(text: String, modifier: Modifier = Modifier, look: Look = Look.MAIN, icon: Glyph? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(18.dp)
-    val ink = when (look) { Look.MAIN -> p.onAccent; Look.SECOND -> p.ink; Look.LINK -> p.accent }
+    val ink = when (look) { Look.MAIN -> p.onAccent; Look.DANGER -> Color.White; Look.SECOND -> p.ink; Look.LINK -> p.accent }
     Row(
         modifier.fillMaxWidth().heightIn(min = if (look == Look.LINK) 48.dp else 56.dp)
-            .then(when (look) { Look.MAIN -> Modifier.clip(shape).background(if (enabled) p.accent else p.accent.copy(alpha = .45f)); Look.SECOND -> Modifier.glass(shape); Look.LINK -> Modifier.clip(shape) })
+            .then(when (look) { Look.DANGER -> Modifier.clip(shape).background(Color(0xFFB3261E)); Look.MAIN -> Modifier.clip(shape).background(if (enabled) p.accent else p.accent.copy(alpha = .45f)); Look.SECOND -> Modifier.glass(shape); Look.LINK -> Modifier.clip(shape) })
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
         Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
@@ -83,28 +103,50 @@ fun Btn(text: String, modifier: Modifier = Modifier, look: Look = Look.MAIN, ico
 }
 
 @Composable
-fun IconBtn(glyph: Glyph, label: String, onClick: () -> Unit) = Box(
-    Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(LocalPalette.current.tile)
+fun IconBtn(glyph: Glyph, label: String, round: Boolean = false, onClick: () -> Unit) = Box(
+    Modifier.size(48.dp).then(if (round) Modifier.glass(CircleShape) else Modifier.clip(RoundedCornerShape(15.dp)).background(LocalPalette.current.tile))
         .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
     Alignment.Center,
 ) { Icon(glyph) }
 
-/** A page: glass title bar on top, buttons at the bottom, and content that scrolls behind both. */
+/** The page title, centred between real round buttons. At very large text it moves beside them, so nothing overlaps. */
 @Composable
-fun Page(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, footer: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val scroll = rememberScrollState()
+private fun TitleBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
+    val scale = LocalDensity.current.fontScale
+    // Already large, so it grows less than the other text: a long title would otherwise fill the page.
+    val size = (minOf(20f * scale, 28f) / scale).sp
+    Layout({
+        Row { onBack?.let { IconBtn(Glyph.BACK, "Back", round = true, onClick = it) } }
+        Heading(title, align = if (scale > 1.3f) TextAlign.Start else TextAlign.Center, size = size)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
+    }, Modifier.pointerInput(Unit) {}.statusBarsPadding().padding(12.dp, 10.dp, 12.dp, 8.dp).fillMaxWidth().heightIn(min = 48.dp)) { parts, area ->
+        val free = area.copy(minWidth = 0, minHeight = 0); val gap = 8.dp.roundToPx()
+        val left = parts[0].measure(free); val right = parts[2].measure(free)
+        val l = if (left.width > 0) left.width + gap else 0; val r = if (right.width > 0) right.width + gap else 0
+        val centred = scale <= 1.3f
+        val side = maxOf(l, r)
+        val text = parts[1].measure(free.copy(maxWidth = (area.maxWidth - if (centred) 2 * side else l + r).coerceAtLeast(0)))
+        val h = maxOf(area.minHeight, left.height, right.height, text.height)
+        layout(area.maxWidth, h) {
+            left.place(0, (h - left.height) / 2); right.place(area.maxWidth - right.width, (h - right.height) / 2)
+            text.place(if (centred) (area.maxWidth - text.width) / 2 else if (l > 0) l else 4.dp.roundToPx(), (h - text.height) / 2)
+        }
+    }
+}
+
+/**
+ * A page: title on top, buttons at the bottom, and content that scrolls and fades out under the title.
+ * Long lists use [rows] instead of [content], so only the visible rows are drawn (Q1).
+ */
+@Composable
+fun Page(
+    title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, footer: (@Composable ColumnScope.() -> Unit)? = null,
+    fab: (@Composable () -> Unit)? = null, rows: (LazyListScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit = {},
+) {
+    val scroll = rememberScrollState(); val lazy = rememberLazyListState()
     SubcomposeLayout(Modifier.fillMaxSize().imePadding()) { area ->
         val loose = area.copy(minWidth = 0, minHeight = 0)
-        val top = subcompose("top") {
-            Row(
-                Modifier.statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 8.dp).fillMaxWidth().heightIn(min = 64.dp).glass(RoundedCornerShape(24.dp)).padding(8.dp),
-                Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
-            ) {
-                onBack?.let { IconBtn(Glyph.BACK, "Back", it) }
-                Heading(title, Modifier.weight(1f).padding(horizontal = 6.dp), size = 22.sp)
-                actions()
-            }
-        }.map { it.measure(loose) }
+        val top = subcompose("top") { TitleBar(title, onBack, actions) }.map { it.measure(loose) }
         val bottom = footer?.let {
             subcompose("bottom") {
                 Column(
@@ -113,45 +155,93 @@ fun Page(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowSc
                 )
             }.map { m -> m.measure(loose) }
         }.orEmpty()
+        val add = fab?.let { subcompose("fab") { Box(Modifier.navigationBarsPadding().padding(18.dp)) { it() } }.map { m -> m.measure(loose) } }.orEmpty()
         val topH = top.maxOf { it.height }
         val bottomH = bottom.maxOfOrNull { it.height } ?: 0
+        val space = PaddingValues(16.dp, topH.toDp() + 14.dp, 16.dp, if (add.isEmpty()) 22.dp else add.maxOf { it.height }.toDp())
         val body = subcompose("body") {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = topH.toDp() + 18.dp, bottom = bottomH.toDp() + 22.dp)
-                    .then(if (footer == null) Modifier.navigationBarsPadding() else Modifier),
-                content = content,
-            )
-        }.map { it.measure(area) }
+            val fade = Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+                drawContent()
+                drawRect(Brush.verticalGradient(0f to Color.Transparent, .75f to Color.Transparent, 1f to Color.Black, endY = topH + 12.dp.toPx()), size = Size(size.width, topH + 12.dp.toPx()), blendMode = BlendMode.DstIn)
+            }
+            // Keeps the box being typed in clear of the title.
+            val below = remember(topH) { object : BringIntoViewSpec {
+                override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+                    if (offset < topH) offset - topH else if (offset + size > containerSize) minOf(offset + size - containerSize, offset - topH) else 0f
+            } }
+            CompositionLocalProvider(LocalBringIntoViewSpec provides below) {
+                val nav = if (footer == null) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+                if (rows != null) LazyColumn(fade, lazy, PaddingValues(16.dp, space.calculateTopPadding(), 16.dp, space.calculateBottomPadding() + if (add.isEmpty()) nav else 0.dp), content = rows)
+                else Column(fade.verticalScroll(scroll).padding(space).padding(bottom = if (add.isEmpty()) nav else 0.dp), content = content)
+            }
+        }.map { it.measure(area.copy(minHeight = area.maxHeight - bottomH, maxHeight = area.maxHeight - bottomH)) }
         layout(area.maxWidth, area.maxHeight) {
             body.forEach { it.place(0, 0) }
             top.forEach { it.place(0, 0) }
             bottom.forEach { it.place(0, area.maxHeight - bottomH) }
+            add.forEach { it.place(area.maxWidth - it.width, area.maxHeight - it.height) }
         }
     }
 }
 
-/** Password box. The keyboard is told not to learn or suggest (S19), and every box has a show button (U3). */
+/** A box for text that isn't secret. [buttons] sit inside it, at the end. */
 @Composable
-fun SecretField(label: String, state: TextFieldState, hint: String? = null, last: Boolean = true, onDone: () -> Unit = {}) {
+fun PlainField(
+    label: String, state: TextFieldState, placeholder: String = "", keyboard: KeyboardType = KeyboardType.Text, capitals: KeyboardCapitalization = KeyboardCapitalization.None,
+    lines: Int = 1, input: InputTransformation? = null, note: String = "", hint: String? = null, warning: (String) -> String? = { null },
+    /** No label above the box, for the search box. */ bare: Boolean = false, start: @Composable () -> Unit = {}, buttons: @Composable RowScope.() -> Unit = {},
+) = LabelledBox(if (bare) "" else label, note, state, hint, warning) { focus ->
     val p = LocalPalette.current
-    var shown by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(15.dp)
+    start()
+    BasicTextField(
+        state, focus.weight(1f).semantics { contentDescription = label }, inputTransformation = input,
+        textStyle = TextStyle(color = p.ink, fontSize = 17.sp, lineHeight = 23.sp), cursorBrush = SolidColor(p.accent),
+        keyboardOptions = KeyboardOptions(capitals, autoCorrectEnabled = false, keyboardType = keyboard, imeAction = if (lines > 1) ImeAction.Default else ImeAction.Next),
+        lineLimits = if (lines > 1) TextFieldLineLimits.MultiLine(lines) else TextFieldLineLimits.SingleLine,
+        decorator = { inner -> Box(Modifier.padding(14.dp, 13.dp), Alignment.TopStart) { if (state.text.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, Modifier.clearAndSetSemantics {}, 17.sp, color = p.muted); inner() } },
+    )
+    buttons()
+}
+
+/** The label, glass box, hint and warning shared by every box in a form. The warning waits until the user moves on. */
+@Composable
+fun LabelledBox(label: String, note: String, state: TextFieldState, hint: String?, warning: (String) -> String?, content: @Composable RowScope.(focus: Modifier) -> Unit) {
+    val p = LocalPalette.current
+    var typing by remember { mutableStateOf(false) }
     Column(Modifier.padding(bottom = 16.dp)) {
-        Text(label, Modifier.padding(bottom = 6.dp).clearAndSetSemantics {}, 15.sp, FontWeight.SemiBold)
-        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).glass(shape, p.field, p.ink.copy(alpha = .5f)).padding(end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicSecureTextField(
-                state, Modifier.weight(1f).semantics { contentDescription = label },
-                textStyle = TextStyle(color = p.ink, fontSize = 17.sp), cursorBrush = SolidColor(p.accent),
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = if (last) ImeAction.Done else ImeAction.Next),
-                onKeyboardAction = if (last) KeyboardActionHandler { onDone() } else null,
-                textObfuscationMode = if (shown) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
-                decorator = { inner -> Box(Modifier.padding(14.dp, 13.dp), Alignment.CenterStart) { inner() } },
-            )
-            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { shown = !shown }
-                .semantics { contentDescription = if (shown) "Hide $label" else "Show $label" }, Alignment.Center) { Icon(if (shown) Glyph.HIDE else Glyph.EYE, p.accent) }
+        if (label.isNotEmpty()) Text(if (note.isEmpty()) label else "$label ($note)", Modifier.padding(bottom = 6.dp).clearAndSetSemantics {}, 15.sp, FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).glass(RoundedCornerShape(15.dp), p.field, p.ink.copy(alpha = .5f)).padding(end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            content(Modifier.onFocusChanged { typing = it.isFocused })
         }
         hint?.let { Hint(it, Modifier.padding(top = 6.dp)) }
+        val problem = if (typing) null else warning(state.text.toString())
+        Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { problem?.let { Text(it, Modifier.padding(top = 6.dp), 15.sp, FontWeight.SemiBold, p.dangerText) } }
     }
+}
+
+@Composable
+fun FieldButton(glyph: Glyph, label: String, onClick: () -> Unit) = Box(
+    Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, Alignment.Center,
+) { Icon(glyph, LocalPalette.current.accent) }
+
+/** Password box. The keyboard is told not to learn or suggest (S19), and every box has a show button (U3). */
+@Composable
+fun SecretField(
+    label: String, state: TextFieldState, hint: String? = null, last: Boolean = true, onDone: () -> Unit = {},
+    digits: Boolean = false, note: String = "", warning: (String) -> String? = { null }, buttons: @Composable RowScope.() -> Unit = {},
+) = LabelledBox(label, note, state, hint, warning) { focus ->
+    val p = LocalPalette.current
+    var shown by remember { mutableStateOf(false) }
+    BasicSecureTextField(
+        state, focus.weight(1f).semantics { contentDescription = label },
+        textStyle = TextStyle(color = p.ink, fontSize = 17.sp), cursorBrush = SolidColor(p.accent),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = if (digits) KeyboardType.NumberPassword else KeyboardType.Password, imeAction = if (last) ImeAction.Done else ImeAction.Next),
+        onKeyboardAction = if (last) KeyboardActionHandler { onDone() } else null,
+        textObfuscationMode = if (shown) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
+        decorator = { inner -> Box(Modifier.padding(14.dp, 13.dp), Alignment.CenterStart) { inner() } },
+    )
+    FieldButton(if (shown) Glyph.HIDE else Glyph.EYE, if (shown) "Hide $label" else "Show $label") { shown = !shown }
+    buttons()
 }
 
 @Composable
@@ -164,7 +254,7 @@ fun ErrorText(text: String?) {
 @Composable
 fun Note(text: String, glyph: Glyph = Glyph.INFO, fill: Color = LocalPalette.current.veil) = Row(
     Modifier.padding(bottom = 16.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), fill).padding(14.dp, 12.dp), Arrangement.spacedBy(12.dp),
-) { Icon(glyph); Text(text, Modifier.weight(1f), 15.sp) }
+) { Icon(glyph); Text(text, Modifier.weight(1f), 15.sp, rich = true) }
 
 @Composable
 fun Card(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(bottom = 16.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp)), content = content)
@@ -246,7 +336,7 @@ fun SheetPanel(title: String, onClose: () -> Unit, content: @Composable ColumnSc
                 .clickable(remember { MutableInteractionSource() }, null) {}.semantics { paneTitle = title }
                 .verticalScroll(rememberScrollState()).padding(18.dp, 18.dp, 18.dp, 18.dp).navigationBarsPadding(),
         ) {
-            Row(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Heading(title, Modifier.weight(1f), size = 20.sp); IconBtn(Glyph.CLOSE, "Close", onClose) }
+            Row(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Heading(title, Modifier.weight(1f), size = 20.sp); IconBtn(Glyph.CLOSE, "Close", onClick = onClose) }
             content()
         }
     }

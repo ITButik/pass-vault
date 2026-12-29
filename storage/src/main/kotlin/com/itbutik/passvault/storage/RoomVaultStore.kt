@@ -1,6 +1,7 @@
 package com.itbutik.passvault.storage
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
@@ -13,6 +14,9 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.itbutik.passvault.core.Attempts
+import com.itbutik.passvault.core.ItemHead
+import com.itbutik.passvault.core.ItemRecord
+import com.itbutik.passvault.core.ItemStore
 import com.itbutik.passvault.core.KdfParams
 import com.itbutik.passvault.core.PasswordSlot
 import com.itbutik.passvault.core.VaultHeader
@@ -46,19 +50,34 @@ class StateRow(
     val autoLockMs: Long, val masterTypedAt: Long, val masterTypedBoot: Int,
 )
 
+/** One row per item, replaced in a single step (Q2). Everything readable is listed in "Data stored on the phone". */
+@Entity(tableName = "items")
+class ItemRow(
+    @PrimaryKey val id: String, val lock: String, val createdAt: Long, val updatedAt: Long,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val summary: ByteArray,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val itemKey: ByteArray,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val contents: ByteArray,
+)
+class HeadRow(val id: String, val lock: String, val summary: ByteArray)
+
 @Dao
 interface VaultDao {
     @Query("SELECT * FROM header WHERE id = 1") fun header(): HeaderRow?
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(row: HeaderRow)
     @Query("SELECT * FROM state WHERE id = 1") fun state(): StateRow?
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(row: StateRow)
+    @Query("SELECT id, lock, summary FROM items") fun heads(): List<HeadRow>
+    @Query("SELECT * FROM items WHERE id = :id") fun item(id: String): ItemRow?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun save(row: ItemRow)
+    @Query("DELETE FROM items WHERE id = :id") fun deleteItem(id: String)
 }
 
-@Database(entities = [HeaderRow::class, StateRow::class], version = 1)
+/** Version 2 added the items table. */
+@Database(entities = [HeaderRow::class, StateRow::class, ItemRow::class], version = 2, autoMigrations = [AutoMigration(1, 2)])
 abstract class VaultDb : RoomDatabase() { abstract fun dao(): VaultDao }
 
 /** Keeps the last saved values in memory, so reading them never touches the disk after [load]. */
-class RoomVaultStore(private val db: VaultDb) : VaultStore {
+class RoomVaultStore(private val db: VaultDb) : VaultStore, ItemStore {
     private val dao = db.dao()
     @Volatile private var header: VaultHeader? = null
     @Volatile private var state = VaultState()
@@ -81,6 +100,11 @@ class RoomVaultStore(private val db: VaultDb) : VaultStore {
         dao.save(StateRow(1, state.masterAttempts.row(), state.recoveryAttempts.row(), state.autoLockMs, state.masterTypedAt, state.masterTypedBoot))
         this.state = state
     }
+
+    override fun heads() = dao.heads().map { ItemHead(it.id, it.lock, it.summary) }
+    override fun item(id: String) = dao.item(id)?.run { ItemRecord(id, lock, createdAt, updatedAt, summary, itemKey, contents) }
+    override fun saveItem(record: ItemRecord) = record.run { dao.save(ItemRow(id, lock, createdAt, updatedAt, summary, itemKey, contents)) }
+    override fun deleteItem(id: String) = dao.deleteItem(id)
 
     fun eraseAll() { db.clearAllTables(); load() }
 

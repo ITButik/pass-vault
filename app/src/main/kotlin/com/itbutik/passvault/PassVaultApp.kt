@@ -11,8 +11,10 @@ import android.os.SystemClock
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.itbutik.passvault.core.Items
 import com.itbutik.passvault.core.Vault
 import com.itbutik.passvault.device.AndroidClock
+import com.itbutik.passvault.device.Clipboard
 import com.itbutik.passvault.device.FingerprintKey
 import com.itbutik.passvault.device.RecoveryHardwareKey
 import com.itbutik.passvault.storage.RoomVaultStore
@@ -27,6 +29,8 @@ class PassVaultApp : Application() {
     private val hardware = RecoveryHardwareKey()
     private val store by lazy { RoomVaultStore.open(this) }
     val vault by lazy { Vault(store, hardware, AndroidClock(this)) }
+    val items by lazy { Items(vault, store) }
+    val clipboard by lazy { Clipboard(this) }
 
     /** Fires each time the vault has been locked. */
     val locked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)

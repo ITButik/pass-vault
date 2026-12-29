@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : FragmentActivity() {
     private val app get() = application as PassVaultApp
     private val model: AppModel by viewModels {
-        viewModelFactory { initializer { AppModel(app.vault, Dispatchers.Default, looksRooted()).apply { start(app::load, app.locked) } } }
+        viewModelFactory { initializer { AppModel(app.vault, app.items, Dispatchers.Default, app.clipboard::copy, looksRooted()).apply { start(app::load, app.locked) } } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,8 +47,10 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); model.onResume() }
+    override fun onResume() { super.onResume(); app.clipboard.clearIfDue(); model.onResume() }
     override fun onPause() { model.onPause(); super.onPause() }
+    override fun onStop() { if (!isChangingConfigurations) model.onLeave(); super.onStop() }
+    override fun onUserInteraction() { super.onUserInteraction(); model.touched() }
     override fun onDestroy() { model.fingerprint = null; super.onDestroy() }
 
     /** S18. Only test builds can turn this off, from their hidden test tools. */

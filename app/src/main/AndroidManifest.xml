@@ -23,5 +23,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Clears a copied secret after 30 seconds, even when the app is paused. Only Android itself can start it. -->
+        <service android:name=".device.ClipboardCleaner" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
     </application>
 </manifest>

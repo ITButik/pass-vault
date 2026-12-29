@@ -28,6 +28,10 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 
 - All encryption goes through `core/Crypto.kt`. Don't call ciphers elsewhere, except the hardware keys in `app/device/Phone.kt`.
 - Panels are drawn inside the main window, not as Android dialogs, so the screenshot block covers them.
+- The page title is centred with no box behind it; only real buttons are round glass. Content fades out under it (owner's choice).
+- Item records are described in `core/Items.kt`. An item's lock is part of its encryption context, so it can't be relabelled. Items carry their own field names and kinds, so they outlive a deleted type.
+- Never change a saved `code` or `id` in `FieldKind`, `ItemLock` or `ItemTypes`.
+- Copied secrets are cleared by a timer and by a scheduled job, because Android can pause a background app.
 - Glass is drawn from the known backdrop (`ui/Glass.kt`), so it needs no live blur and works on Android 11.
 - Any change to a Room table needs a version bump, a migration and a test that old data still opens.
 - Exact library versions only, in `gradle/libs.versions.toml`.
@@ -40,8 +44,8 @@ The owner doesn't write code and tests only by installing the APK on an Android 
 - Saving an item with the Master password lock asks for the master password.
 
 ## Phases
-1. **Foundation** (built, being tested): encryption, setup, unlock, recovery code, fingerprint unlock, build pipeline
-2. **Items:** all built-in types, list, search, add, edit, copy, Standard lock, hidden titles
+1. **Foundation** (done, tested by the owner): encryption, setup, unlock, recovery code, fingerprint unlock, build pipeline
+2. **Items** (built, being tested): all built-in types, list, search, add, edit, copy, Standard lock, hidden titles
 3. **Locks:** Fingerprint, Master password and Unique key locks, waits per item
 4. **Backup and extras:** backup, restore, custom types, delete everything
 5. **Release:** accessibility, 1,000 items, acceptance tests, security review, Play preparation
