@@ -50,7 +50,7 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true; resValues = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    testOptions.unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g" } }
+    testOptions.unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2") } }
     packaging.resources.excludes += setOf("META-INF/**", "org/bouncycastle/**")
     dependenciesInfo { includeInApk = false }
 }
