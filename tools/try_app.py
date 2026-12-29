@@ -9,7 +9,7 @@ def adb(*a, check=True):
 
 def nodes():
     for _ in range(5):
-        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+        adb("shell", "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml", check=False)  # never read an old screen
         try: return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml", check=False)).iter("node"))
         except ET.ParseError: time.sleep(1)
     return []
@@ -18,24 +18,36 @@ def texts(ns): return [t for n in ns for t in (n.get("text"), n.get("content-des
 
 def fail(msg):
     crash = [l for l in adb("logcat", "-d", "-b", "crash", check=False).splitlines() if l.strip()][:14]
+    for n in nodes(): print({k: n.get(k) for k in ("class", "text", "content-desc", "bounds", "password")})
     print(f"::error::{msg} | On screen: {texts(nodes())} | Crash: {' / '.join(crash) or 'none'}")
     sys.exit(1)
+
+def press(n):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+    if y2 <= y1: return False
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(.7)
+    return True
+
+def close_root_warning(ns):
+    """Developer emulators count as rooted, so the app rightly warns each time it starts."""
+    if not any("appears to be rooted" in t for t in texts(ns)): return False
+    return any(press(n) for n in ns if n.get("text") == "I understand")
 
 def see(text, seconds=25):
     end = time.time() + seconds
     while time.time() < end:
         ns = nodes()
+        if close_root_warning(ns): continue
         if any(text in t for t in texts(ns)): return ns
     fail(f"Expected to see: {text}")
 
 def tap(text, field=False):
     for _ in range(6):
-        for n in nodes():
-            hit = text in (n.get("text"), n.get("content-desc")) and (not field or n.get("class", "").endswith("EditText"))
-            if hit:
-                x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-                if y2 > y1:
-                    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(.7); return
+        ns = nodes()
+        if close_root_warning(ns): continue
+        for n in ns:
+            # A box carries its label as a description; a page title with the same words is plain text.
+            if text in ((n.get("content-desc"),) if field else (n.get("text"), n.get("content-desc"))) and press(n): return
         adb("shell", "input", "swipe", "500", "1300", "500", "900", "300"); time.sleep(.5)
     fail(f"Couldn't tap: {text}")
 
